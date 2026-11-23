@@ -378,3 +378,13 @@
   color: var(--mie-drop, #e0654a);
   font-weight: 600;
 }
+
+/* harmony timeline (backend/mie/timeline.py) */
+.mie-tl { display: grid; gap: 6px; margin: 6px 0; font-size: 12px; }
+.mie-tl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mie-tl-on { font-weight: 700; cursor: pointer; }
+.mie-tl-num { width: 48px; background: transparent; color: var(--text); border: 1px solid var(--border, rgba(127,127,127,.35)); border-radius: 4px; padding: 1px 4px; }
+.mie-tl-steps { width: 100%; box-sizing: border-box; background: transparent; color: var(--text); border: 1px solid var(--border, rgba(127,127,127,.35)); border-radius: 4px; padding: 4px 6px; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.mie-tl-status { opacity: .75; }
+.mie-tl-status.is-active { opacity: 1; color: var(--accent); font-weight: 600; }
+.mie-tl-status.is-warn { color: var(--mie-drop, #e0654a); }

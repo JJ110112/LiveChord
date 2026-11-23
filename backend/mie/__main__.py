@@ -234,6 +234,10 @@ def main(argv=None) -> int:
                                   bool(msg.get("human")))
             elif t == "play_stop":
                 engine.submit(engine.stop_take)
+            elif t == "timeline":
+                patch = {k: msg[k] for k in ("enabled", "idle_s", "order", "steps") if k in msg}
+                if patch:
+                    engine.submit(engine.set_timeline, patch)
             elif t == "log_save":
                 # Keep this segment as its own file without leaving the panel.
                 # The only way to finish a recording used to be stopping the

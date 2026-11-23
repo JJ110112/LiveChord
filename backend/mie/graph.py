@@ -214,6 +214,7 @@ class Scene:
     beats_per_bar: int = 4
     presets: dict = field(default_factory=dict)
     path: Optional[str] = None
+    timeline: dict = field(default_factory=dict)   # see timeline.py; {} = none
 
     GLOBAL_DEFAULTS = {"prob_scale": 0.6, "chaos": 0.0, "restraint": 1.0, "restraint_curve": 1.0,
                        "max_hop": 2, "max_gen_notes_per_s": 12, "max_chain_events": 24,
@@ -232,14 +233,16 @@ class Scene:
         return cls(id=str(d.get("id", "00")), name=d.get("name", "scene"), mode=d.get("mode", "SAFE"),
                    globals=g, edges=edges, key=key, bpm=float(d.get("bpm", 92)),
                    beats_per_bar=int(d.get("beats_per_bar", 4)),
-                   presets=dict(d.get("presets") or {}), path=path)
+                   presets=dict(d.get("presets") or {}), path=path,
+                   timeline=dict(d.get("timeline") or {}))
 
     def to_dict(self) -> dict:
         return {"id": self.id, "name": self.name, "mode": self.mode, "global": self.globals,
                 "bpm": self.bpm, "beats_per_bar": self.beats_per_bar,
                 "key": {"tonic": NOTE_NAMES[self.key.tonic_pc], "mode": self.key.mode} if self.key else None,
                 "edges": [e.to_dict() for e in self.edges],
-                "presets": self.presets}
+                "presets": self.presets,
+                **({"timeline": self.timeline} if self.timeline else {})}
 
 
 # Every scene global the engine actually reads. A style (or a scene) may only

@@ -36,6 +36,7 @@ from .scheduler import Due, NotePair, Scheduler
 from .advisor import Advisor, advise
 from .texture import TEXTURES
 from .state import MusicalState
+from .timeline import HarmonyTimeline, parse_steps
 
 log = logging.getLogger("mie.engine")
 
@@ -195,6 +196,7 @@ class Engine:
         if self.mode not in MODES:
             self.mode = "SAFE"
         self.lane_state: dict[str, dict] = {}
+        self.timeline = HarmonyTimeline.from_json(scene.timeline)
         # What we have written to each channel's breath controller, so we only
         # send on a change, and so we know which channels have to be given back.
         self._swell_sent: dict[int, tuple[int, int]] = {}    # ch -> (cc, value)
@@ -492,6 +494,8 @@ class Engine:
                 self.set_edge(parts[1], parts[2], old)
             elif parts[0] == "inst":
                 self.set_instrument(int(parts[1]), parts[2], old)
+            elif parts[0] == "timeline":
+                self.set_timeline(old)
         finally:
             self._undo, self._bulk = guard, False
         self._ui("undo", ok=True, path=path, value=old)
@@ -826,7 +830,9 @@ class Engine:
         return Scene(id=self.scene.id, name=self.scene.name, mode=self.mode,
                      globals=dict(self.scene.globals), edges=edges, key=self.scene.key,
                      bpm=self.scene.bpm, beats_per_bar=self.scene.beats_per_bar,
-                     presets=dict(self.scene.presets), path=self.scene.path)
+                     presets=dict(self.scene.presets), path=self.scene.path,
+                     timeline=self.timeline.to_dict() if self.timeline.steps or self.timeline.enabled
+                     else dict(self.scene.timeline))
 
     def mark_saved(self, path: str, as_id: Optional[str] = None,
                    as_path: Optional[str] = None) -> None:
@@ -1093,6 +1099,8 @@ class Engine:
         self._shadow_group.clear()      # both are keyed by edge id: the ids are gone
         self._roll_cache.clear()
         self._lane_hist.clear()
+        self.timeline = HarmonyTimeline.from_json(scene.timeline)
+        self.st.timeline_active = False
         if scene.key is not None:
             self.st.set_key(scene.key.tonic_pc, scene.key.mode, "scene")
         if self.st.clock_source == "scene":
@@ -1250,6 +1258,12 @@ class Engine:
                 self._apply_offs(algos.shadow.run(ev, self.st, e, self.rng), e, now)
 
     def _human_came_back(self, now: float) -> None:
+        # The player has the harmony back from this note on, not from the next
+        # tick: a timeline change landing 50 ms after their first chord would
+        # re-voice the pad against what they just played.
+        if self.timeline.active:
+            self.timeline.active, self.timeline.next_t = False, None
+            self.st.timeline_active = False
         for e in self.graph.timed_edges(self.allowed_algos):
             ls = self.lane_state.setdefault(e.id, {})
             fn = algos.RELEASE_ALGOS.get(e.algo)
@@ -1804,6 +1818,8 @@ class Engine:
         self._swell(now)
         if not self.bypass:
             self.st.refresh_texture(now)
+            if not self._frozen:
+                self._timeline_tick(now)
             timed = [] if self._frozen else self.graph.timed_edges(self.allowed_algos,
                                                                    texture=self.st.texture)
             for e in timed:
@@ -1853,6 +1869,85 @@ class Engine:
             self._frozen, self._frozen_lane = False, None   # the last held note went
         self.safety.prune_chains(now)
         self._expire_lane_hist(now)
+
+    # ------------------------------------------------------- harmony timeline
+    def _timeline_tick(self, now: float) -> None:
+        """Move the harmony on while nobody is playing (timeline.py).
+
+        On a change, every silence lane that is sounding lets go over its own
+        `release_beats` and is allowed back in right after, so the pad re-voices
+        on the new chord instead of holding the old one across it. While the
+        timeline runs, a silence lane whose notes have run out (`hold_s`) is
+        re-armed after its own `after_s`: hold, breathe, come back - the cycle
+        an unattended set needs. Neither happens while a human is playing, so
+        playing behaviour is exactly what it was.
+        """
+        try:
+            chord = self.timeline.tick(self.st, now, self.rng)
+        except Exception as exc:
+            self._log_error("timeline", exc)
+            return
+        self.st.timeline_active = self.timeline.active
+        if not self.timeline.active:
+            return
+        silence = [e for e in self.graph.timed_edges(self.allowed_algos) if e.algo == "silence"]
+        if chord is not None:
+            self.st.set_chord(chord)
+            for e in silence:
+                ls = self.lane_state.setdefault(e.id, {})
+                rel = algos.t_beats(e, self.st, "release_beats", 1.0)
+                if ls.get("fired"):
+                    offs = algos.silence._release(self.st, e, "timeline", ls)
+                    if offs:
+                        self._apply_offs(offs, e, now)
+                    self.sched.release_lane(e.dst, e.lane, now + rel)
+                ls["fired"] = False
+                ls["retry_t"] = now + rel + 0.05
+            self._ui("timeline", chord=chord.name, idx=self.timeline.idx,
+                     next_s=round((self.timeline.next_t or now) - now, 2))
+            return
+        for e in silence:
+            ls = self.lane_state.setdefault(e.id, {})
+            if not ls.get("fired"):
+                continue
+            if any(ch == e.dst for ch, _n in self.st.gen_notes_for_lane(e.lane)):
+                continue
+            hold = t_secs(e, self.st, "hold_s", 8.0)
+            if now - float(ls.get("fired_t", now)) < hold + 1.0:
+                continue        # still inside its window: the notes may be queued, not sent
+            ls["fired"] = False
+            ls["retry_t"] = now + t_secs(e, self.st, "after_s", 4.0)
+
+    def set_timeline(self, patch: dict) -> dict:
+        """Change the timeline from the panel. Unknown keys are ignored.
+
+        Returns the status, including any chord names it could not spell, so
+        the panel can say which ones were left out.
+        """
+        cur = self.timeline.to_dict()
+        before = dict(cur)
+        if "steps" in patch:
+            steps, bad = parse_steps(patch.get("steps"))
+            cur["steps"] = [x.to_dict() for x in steps]
+        else:
+            bad = []
+        for k in ("enabled", "idle_s", "order"):
+            if k in patch:
+                cur[k] = patch[k]
+        was_active, idx = self.timeline.active, self.timeline.idx
+        self.timeline = HarmonyTimeline.from_json(cur)
+        self.timeline.rejected = bad
+        if self.timeline.steps:
+            self.timeline.idx = min(idx, len(self.timeline.steps) - 1)
+        self.scene.timeline = self.timeline.to_dict()
+        self._remember("timeline", before)
+        if was_active and not self.timeline.enabled:
+            # switched off mid-progression: the pad keeps the chord it is on
+            # and leaves the normal way, when the player comes back
+            self.st.timeline_active = False
+        status = self.timeline.status()
+        self._ui("timeline_set", **{k: status[k] for k in ("enabled", "idle_s", "order", "text", "rejected")})
+        return status
 
     # --------------------------------------------------------------- PANIC
     def panic(self, reason: str = "manual") -> None:
@@ -1962,6 +2057,7 @@ class Engine:
             "muted_advice": sorted(self.muted_advice),
             "touched": sorted(self._touched),
             "replaying": self.replaying,
+            "timeline": self.timeline.status(),
             "style": {"id": self.style,
                       "list": [{"id": x["id"], "name": x.get("name") or x["id"],
                                 "hint": x.get("hint", "")} for x in self.styles]},

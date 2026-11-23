@@ -86,6 +86,7 @@
     $("#mieBeat").textContent = `${st.beat}/${st.beats_per_bar}`;
     window.__mieSnap = s;   // a console handle: the last thing the engine said
     renderStyles(s.style);
+    renderTimeline(s.timeline);
     renderAdvice(s.advice || []);
     renderTouched(s.touched || []);
     if (roll) roll.engineState(s);
@@ -1172,6 +1173,9 @@
       case "error": cls = "drop"; txt = `出錯：${e.where} — ${e.err}`; break;
       case "mode": cls = "mode"; txt = `mode → ${e.mode}`; break;
       case "scene": cls = "mode"; txt = `scene → ${e.id} ${e.name}`; break;
+      case "timeline": cls = "mode"; txt = `和聲時間軸 → ${e.chord}（下一個 ${e.next_s} s）`; break;
+      case "timeline_set": cls = "mode"; txt = (e.rejected && e.rejected.length)
+        ? `和聲時間軸：看不懂 ${e.rejected.join(" ")}，已略過` : `和聲時間軸 ${e.enabled ? "啟用" : "關閉"}：${e.text || "（空）"}`; break;
       default: cls = "mode"; txt = JSON.stringify(e);
     }
     showNotice(cls, txt, e.t);
@@ -1553,6 +1557,41 @@
       });
     }
   });
+
+  // Harmony timeline (backend/mie/timeline.py). Inputs the player is typing in
+  // are never overwritten by a snapshot; Enter or leaving the field sends.
+  function renderTimeline(tl) {
+    if (!tl) return;
+    const on = $("#tlOn"), idle = $("#tlIdle"), ord = $("#tlOrder"), steps = $("#tlSteps");
+    on.checked = !!tl.enabled;
+    if (!idle.matches(":focus")) idle.value = tl.idle_s;
+    if (!ord.matches(":focus")) ord.value = tl.order;
+    if (!steps.matches(":focus") && !steps.dataset.dirty) steps.value = tl.text || "";
+    let txt;
+    if (!tl.steps || !tl.steps.length) txt = "還沒有和弦";
+    else if (!tl.enabled) txt = `${tl.steps.length} 個和弦，未啟用`;
+    else if (tl.active) txt = `▶ ${tl.chord}（${tl.idx + 1}/${tl.steps.length}）· 已換 ${tl.changes} 次`;
+    else txt = `等待：閒置 ${tl.idle_s} s 後開始`;
+    if (tl.rejected && tl.rejected.length) txt += ` · 看不懂：${tl.rejected.join(" ")}`;
+    const el = $("#tlStatus");
+    el.textContent = txt;
+    el.classList.toggle("is-active", !!tl.active);
+    el.classList.toggle("is-warn", !!(tl.rejected && tl.rejected.length));
+  }
+  (function bindTimeline() {
+    const steps = $("#tlSteps");
+    const sendSteps = () => {
+      if (!steps.dataset.dirty) return;
+      delete steps.dataset.dirty;
+      send({ type: "timeline", steps: steps.value });
+    };
+    steps.addEventListener("input", () => { steps.dataset.dirty = "1"; });
+    steps.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sendSteps(); steps.blur(); } });
+    steps.addEventListener("blur", sendSteps);
+    $("#tlOn").addEventListener("change", (e) => send({ type: "timeline", enabled: e.target.checked }));
+    $("#tlIdle").addEventListener("change", (e) => send({ type: "timeline", idle_s: Math.max(0, Number(e.target.value) || 0) }));
+    $("#tlOrder").addEventListener("change", (e) => send({ type: "timeline", order: e.target.value }));
+  })();
 
   function renderTouched(list) {
     const mine = new Set(list || []);

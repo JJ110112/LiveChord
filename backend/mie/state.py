@@ -91,6 +91,10 @@ class MusicalState:
         # does. Off until measured on real takes and chosen deliberately.
         self.density_complement: float = 0.0
         self.time_knob: float | None = None      # scene TIME control, see algos.time_scale
+        # True while the harmony timeline is driving st.chord (timeline.py):
+        # nobody is at the keys, so a silence lane may enter even if no human
+        # note has EVER been played.
+        self.timeline_active = False
         self.chord_solid: Optional[ChordInfo] = None   # last chord with a real third
         self.texture = "quiet"        # how they are playing (see texture.py)
         self.texture_conf = 1.0

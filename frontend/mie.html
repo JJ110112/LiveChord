@@ -7,7 +7,7 @@
   <script>(function(){try{var t=localStorage.getItem('livechord_theme');if(/^(light|forest|sakura|sunny|sky)$/.test(t))document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
   <link rel="icon" href="/favicon.svg?v=4" type="image/svg+xml">
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/mie.css?v=45">
+  <link rel="stylesheet" href="/css/mie.css?v=46">
 </head>
 <body class="mie-body">
   <!-- 頂列：MODE / SCENE / KEY / CHORD / BPM / clock / PANIC -->
@@ -85,6 +85,20 @@
       <label class="mie-slider"><span class="mie-mlbl">CHAOS</span><input id="gChaos" type="range" min="0" max="1" step="0.01"><span id="gChaosV" class="mie-mval">0.00</span></label>
       <label class="mie-slider"><span class="mie-mlbl">RESTR.</span><input id="gRestraint" type="range" min="0" max="1" step="0.01"><span id="gRestraintV" class="mie-mval">1.00</span></label>
 
+      <div class="lc-title mie-title-gap" title="沒人彈的時候，和聲照著這串和弦慢慢走；pad、texture、閃爍都跟著換。你一彈，和聲馬上交回給你">和聲時間軸</div>
+      <div class="mie-tl">
+        <div class="mie-tl-row">
+          <label class="mie-tl-on"><input id="tlOn" type="checkbox"> 啟用</label>
+          <label title="多久沒人碰琴才開始走（0 = 立刻，連第一個音都還沒彈也算）">閒置 <input id="tlIdle" class="mie-tl-num" type="number" min="0" max="600" step="1" value="20"> s</label>
+          <select id="tlOrder" class="mie-sel" title="依序循環，或每次隨機挑下一個（不會連續同一個）">
+            <option value="loop">依序</option>
+            <option value="walk">隨機走</option>
+          </select>
+        </div>
+        <input id="tlSteps" class="mie-tl-steps" type="text" spellcheck="false" placeholder="Cmaj7:4 Am9:4 Fmaj7:4 Gsus4:4" title="和弦:小節數，空白分隔；沒寫小節數 = 4。按 Enter 套用">
+        <div id="tlStatus" class="mie-tl-status">—</div>
+      </div>
+
       <div class="lc-title mie-title-gap">樂器</div>
       <div id="mieInstruments" class="mie-inst-list"></div>
     </section>
@@ -142,6 +156,6 @@
   </section>
 
   <script src="/js/mie-roll.js?v=13"></script>
-  <script src="/js/mie.js?v=74"></script>
+  <script src="/js/mie.js?v=75"></script>
 </body>
 </html>

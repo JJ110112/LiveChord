@@ -116,7 +116,14 @@ def tick(st: MusicalState, edge: Edge, rng: Random, now: float, lane_state: dict
     #              the texture lane spoke once in 88 seconds on 2026-09-07.
     mode = str(edge.params.get("silence_mode", "sound"))
     quiet = st.quiet_s if mode == "attack" else st.silence_s
-    if lane_state.get("fired") or st.last_human_on_t is None or quiet < after_s:
+    if st.last_human_on_t is None:
+        # Nobody has played yet. Normally that is not silence, it is "not
+        # started"; with the harmony timeline running it is exactly the
+        # unattended stretch the lane is for.
+        if not getattr(st, "timeline_active", False):
+            return []
+        quiet = float("inf")
+    if lane_state.get("fired") or quiet < after_s:
         return []
     if now < lane_state.get("retry_t", 0.0):
         return []
