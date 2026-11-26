@@ -2745,21 +2745,15 @@
 
   function _notesToJianpu(notes, key) {
     if (!notes || notes.length === 0) return "";
-    const JP = ["1","#1","2","#2","3","4","#4","5","#5","6","#6","7"];
-    const JPF = ["1","b2","2","b3","3","4","b5","5","b6","6","b7","7"];
+    const JP = JIANPU_DISPLAY;
     // Fixed-C by default; Tools → 簡譜：首調 numbers from the song's key
     // (minor keys use the relative major's 1, so A minor reads 6 1 3).
     if (_jianpuMovable) {
       const tonic = _jianpuTonic(key);
-      const JPM = ["1","#1","2","b3","3","4","#4","5","b6","6","b7","7"];
-      return notes.map(n => JPM[((noteToSemitone(n) - tonic) % 12 + 12) % 12]).join(" ");
+      return notes.map(n => JP[((noteToSemitone(n) - tonic) % 12 + 12) % 12]).join(" ");
     }
     const keySemi = 0; // always C-relative solfege
-    return notes.map(n => {
-      const semi = noteToSemitone(n);
-      const interval = ((semi - keySemi) % 12 + 12) % 12;
-      return n.includes("b") ? JPF[interval] : JP[interval];
-    }).join(" ");
+    return notes.map(n => JP[((noteToSemitone(n) - keySemi) % 12 + 12) % 12]).join(" ");
   }
 
   function _displayKey(key) {
@@ -3235,8 +3229,7 @@
   // Get melody notes (as jianpu) within a time range
   function _getMelodyJianpuInRange(start, end) {
     if (!melodyData) return "";
-    const SEMI_TO_NAME = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
-    const JP = ["1","\u{266F}1","2","\u{266F}2","3","4","\u{266F}4","5","\u{266F}5","6","\u{266F}6","7"];
+    const JP = JIANPU_DISPLAY;
     const seen = new Set();
     const notes = [];
     for (const m of melodyData) {
@@ -7376,8 +7369,7 @@
         score: (() => {
           const { rh, lh } = _gatherScoreNotes();
           const tonic = _jianpuMovable ? _jianpuTonic(chordData.key) : 0;
-          const names = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
-          return { rh, lh, jianpuTonic: tonic, jianpuTonicName: names[tonic] };
+          return { rh, lh, jianpuTonic: tonic, jianpuTonicName: semitoneToDisplay(tonic) };
         })(),
       });
     });

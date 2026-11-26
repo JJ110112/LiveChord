@@ -27,10 +27,10 @@
     { name: "E", pc: 4, sharp: true }, { name: "B", pc: 11, sharp: true },
     { name: "F#", pc: 6, sharp: true }, { name: "F", pc: 5, sharp: false },
     { name: "Bb", pc: 10, sharp: false }, { name: "Eb", pc: 3, sharp: false },
-    { name: "Ab", pc: 8, sharp: false }, { name: "Db", pc: 1, sharp: false },
+    { name: "Ab", pc: 8, sharp: false }, { name: "C#", pc: 1, sharp: false },
   ];
-  // 固定顯示拼法（全降記號，唯 F# 升記號）— 和弦／音名文字一律採此拼法，不依調號升降。
-  const FLAT_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  // 固定顯示拼法（C# F# 升記號，其餘降記號）— 和弦／音名文字一律採此拼法，不依調號升降。
+  const FLAT_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
   const state = {
     // path: ordered list of {deg, minor} relative to the start tonic (path[0].deg === 0).

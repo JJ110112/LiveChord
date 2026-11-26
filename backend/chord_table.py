@@ -21,23 +21,9 @@ SHARP_TO_FLAT = {
     'C#': 'Db', 'D#': 'Eb', 'F#': 'Gb', 'G#': 'Ab', 'A#': 'Bb',
 }
 
-# 音名 → 簡譜符號 (以C為1)
-NOTE_TO_JIANPU = {
-    'C': '1', 'C#': '#1', 'Db': 'b2',
-    'D': '2', 'D#': '#2', 'Eb': 'b3',
-    'E': '3', 'Fb': '4', 'E#': '4',
-    'F': '4', 'F#': '#4', 'Gb': 'b5',
-    'G': '5', 'G#': '#5', 'Ab': 'b6',
-    'A': '6', 'A#': '#6', 'Bb': 'b7',
-    'B': '7', 'Cb': '7', 'B#': '1',
-    # 重降音 (double flat) — dim7 會用到
-    # Xbb = X 降兩個半音，等於前一個自然音
-    'Cbb': 'b7', 'Dbb': '1', 'Ebb': '2', 'Fbb': 'b3',
-    'Gbb': '4', 'Abb': '5', 'Bbb': '6',
-    # 重升音 (double sharp)
-    'C##': '2', 'D##': '3', 'E##': '#4',
-    'F##': '5', 'G##': '6', 'A##': '7', 'B##': '#1',
-}
+# 半音 → 簡譜符號 (以C為1)。固定拼法，與前端 utils.js JIANPU_DISPLAY 一致：
+# 不依音名的升降記號 (Db 與 C# 都是 #1，Gb 與 F# 都是 #4)。
+JIANPU_DISPLAY = ['1', '#1', '2', 'b3', '3', '4', '#4', '5', 'b6', '6', 'b7', '7']
 
 # 和弦類型 → 音程列表 (音級偏移, 半音數)
 # 音級偏移: 0=根音, 2=三度, 4=五度, 6=七度, 1(+7)=九度, 3(+7)=十一度, 5(+7)=十三度
@@ -166,19 +152,11 @@ def spell_note(root_letter_idx: int, degree_offset: int, target_semitone: int) -
 
 
 def note_to_jianpu(note: str) -> str:
-    """將音名轉換為簡譜符號"""
-    if note in NOTE_TO_JIANPU:
-        return NOTE_TO_JIANPU[note]
-    # 嘗試等音轉換
-    if note in FLAT_TO_SHARP:
-        sharp = FLAT_TO_SHARP[note]
-        if sharp in NOTE_TO_JIANPU:
-            return NOTE_TO_JIANPU[sharp]
-    if note in SHARP_TO_FLAT:
-        flat = SHARP_TO_FLAT[note]
-        if flat in NOTE_TO_JIANPU:
-            return NOTE_TO_JIANPU[flat]
-    return note
+    """將音名轉換為簡譜符號 (固定拼法 JIANPU_DISPLAY)"""
+    try:
+        return JIANPU_DISPLAY[root_to_semitone(note) % 12]
+    except (ValueError, IndexError):
+        return note
 
 
 def parse_chord(chord_str: str) -> tuple:
@@ -260,7 +238,7 @@ def get_chord_notes(chord_str: str) -> list:
 def get_chord_jianpu(chord_str: str) -> str:
     """
     取得和弦的簡譜組成音字串
-    例如: "Ebmaj7" → "b3 5 b7 2"
+    例如: "Ebmaj7" → "b3 5 b7 2"；"E" → "3 b6 7"
     """
     notes = get_chord_notes(chord_str)
     if not notes:

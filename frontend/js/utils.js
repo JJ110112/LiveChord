@@ -167,9 +167,9 @@ function formatTime(sec, mode) {
 const NOTE_NAMES_SHARP = ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
 const NOTE_NAMES_FLAT  = ["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
 
-// 固定顯示拼法：全用降記號，唯獨 F# 用升記號 —— C Db D Eb E F F# G Ab A Bb B。
+// 固定顯示拼法：C C# D Eb E F F# G Ab A Bb B（C#、F# 用升記號，其餘用降記號）。
 // 所有面向使用者的和弦／音名「文字」都應透過此表拼寫（樂譜五線譜除外，由調號決定）。
-const NOTE_NAMES_DISPLAY = ["C","Db","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
+const NOTE_NAMES_DISPLAY = ["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
 
 function semitoneToDisplay(s) {
   s = ((s%12)+12)%12;
@@ -228,8 +228,9 @@ function transposeChord(chord, semi) {
 
 // ---- 簡譜 ----
 
-const JIANPU_NAMES = ["1","#1","2","#2","3","4","#4","5","#5","6","#6","7"];
-const JIANPU_FLAT  = ["1","b2","2","b3","3","4","b5","5","b6","6","b7","7"];
+// 固定級數拼法（與 NOTE_NAMES_DISPLAY 對齊）：1 #1 2 b3 3 4 #4 5 b6 6 b7 7，
+// 不依來源音名的升降記號。
+const JIANPU_DISPLAY = ["1","#1","2","b3","3","4","#4","5","b6","6","b7","7"];
 
 function chordToJianpu(chord, key) {
   const m = chord.match(/^([A-G][b#]?)/);
@@ -238,9 +239,8 @@ function chordToJianpu(chord, key) {
   if (!notes) return "";
   const root = notes[1];
   const keySemi = noteToSemitone(key || "C");
-  const useFlat = root.includes("b") || (key && key.includes("b"));
   const interval = ((noteToSemitone(root) - keySemi) % 12 + 12) % 12;
-  return useFlat ? JIANPU_FLAT[interval] : JIANPU_NAMES[interval];
+  return JIANPU_DISPLAY[interval];
 }
 
 // ---- IndexedDB 音檔暫存 (跨頁傳遞) ----

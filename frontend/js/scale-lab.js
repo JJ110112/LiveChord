@@ -24,8 +24,8 @@
   const LETTER_PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const NAMES_SHARP = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   const NAMES_FLAT = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
-  // Project-wide display spelling (utils.js NOTE_NAMES_DISPLAY): flats except F#.
-  const NAMES_DISPLAY = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  // Project-wide display spelling (utils.js NOTE_NAMES_DISPLAY): flats except C# / F#.
+  const NAMES_DISPLAY = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
   const SHARP_ROOTS = new Set(["G", "D", "A", "E", "B", "F#", "C#"]);
 
   // 12 roots in circle-of-fifths order (same order as progression-library.js).

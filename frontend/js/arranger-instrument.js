@@ -38,8 +38,8 @@ class ArrangerInstrument {
   static RH_GLOW  = "rgba(255, 152, 0, 0.4)";
 
   /* ---- MIDI helpers ---- */
-  // 固定顯示拼法（全降記號，唯 F# 升記號）— 與 utils.js NOTE_NAMES_DISPLAY 一致。
-  static NOTE_NAMES = ["C","Db","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
+  // 固定顯示拼法（C# F# 升記號，其餘降記號）— 與 utils.js NOTE_NAMES_DISPLAY 一致。
+  static NOTE_NAMES = ["C","C#","D","Eb","E","F","F#","G","Ab","A","Bb","B"];
 
   static midiToName(midi) {
     return ArrangerInstrument.NOTE_NAMES[midi % 12] + (Math.floor(midi / 12) - 1);

@@ -4,7 +4,7 @@
 (function () {
   "use strict";
 
-  const NOTE_NAMES = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const NOTE_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 
   // ---- chord catalogue: id → intervals + labels ----
   const CHORDS = {

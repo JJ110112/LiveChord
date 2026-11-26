@@ -463,15 +463,15 @@
     { name: "Bb", pc: 10, sharp: false },
     { name: "Eb", pc: 3,  sharp: false },
     { name: "Ab", pc: 8,  sharp: false },
-    { name: "Db", pc: 1,  sharp: false },
+    { name: "C#", pc: 1,  sharp: false },
   ];
   const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
-  const FLAT_NAMES  = ["C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B"];
+  // 固定顯示拼法（utils.js NOTE_NAMES_DISPLAY）：和弦名稱不依調號升降。
+  const DISPLAY_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
   const ROMAN_BASE = { 0: "I", 1: "♭II", 2: "II", 3: "♭III", 4: "III", 5: "IV", 6: "♭V", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII" };
   // Fixed-do (固定調) solfège — C is always 1, matching the player's
-  // _notesToJianpu (keySemi = 0). Table chosen by the note's spelling.
-  const JP_SHARP = ["1", "#1", "2", "#2", "3", "4", "#4", "5", "#5", "6", "#6", "7"];
-  const JP_FLAT  = ["1", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
+  // _notesToJianpu (keySemi = 0). One spelling per pitch class.
+  const JP_DISPLAY = ["1", "#1", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"];
 
   const state = {
     style: "pop",
@@ -1225,7 +1225,7 @@
 
   function buildChord(key, deg, quality, bassDeg) {
     const qd = QUALITY[quality] || QUALITY.maj;
-    const names = key.sharp ? SHARP_NAMES : FLAT_NAMES;
+    const names = DISPLAY_NAMES;
     const rootPc = (key.pc + deg) % 12;
     const tonePcs = qd.iv.map((i) => (key.pc + deg + i) % 12);
     let roman = ROMAN_BASE[((deg % 12) + 12) % 12];
@@ -1313,8 +1313,7 @@
   // Fixed-do solfège token + octave-dot count (relative to baseOct).
   function midiToJianpu(midi, sharp, baseOct) {
     const pc = midiToPc(midi);
-    const names = sharp ? SHARP_NAMES : FLAT_NAMES;
-    const tok = (names[pc].includes("b") ? JP_FLAT : JP_SHARP)[pc];
+    const tok = JP_DISPLAY[pc];
     const oct = Math.floor(midi / 12) - 1;
     return { tok, oct: clamp(oct - baseOct, -2, 2) };
   }
