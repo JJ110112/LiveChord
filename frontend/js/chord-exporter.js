@@ -421,15 +421,26 @@ ${bodyHtml}
   // (digits need room between noteheads), at least 120 px, max 4 bars a line.
   // ScoreRender gives every bar in a line the same width, so the line's
   // budget is spent by its busiest bar times the bar count.
-  function _scoreSystems(bars, rh, lh, width, perOnset) {
-    const onsets = (evs, b) => new Set(evs
-      .filter(e => _noteTime(e) >= b.start - 0.02 && _noteTime(e) < b.end - 0.02)
-      .map(e => Math.round(_noteTime(e) * 50))).size;
+  function _scoreSystems(bars, rh, lh, width, perOnset, colW) {
+    // Width a staff asks for in bar b: per onset, plus room for a stacked
+    // jianpu column (colW) beside each chord onset.
+    const demand = (evs, b) => {
+      const at = new Map();
+      for (const e of evs) {
+        const t = _noteTime(e);
+        if (t < b.start - 0.02 || t >= b.end - 0.02) continue;
+        const k = Math.round(t * 50);
+        at.set(k, (at.get(k) || 0) + 1);
+      }
+      let chords = 0;
+      at.forEach(n => { if (n > 1) chords++; });
+      return at.size * (perOnset || 24) + chords * (colW || 0);
+    };
     const budget = width - 18 - 40 - 96;
     const systems = [];
     let cur = [], widest = 0;
     for (const b of bars) {
-      const need = Math.max(120, (perOnset || 24) * Math.max(onsets(rh, b), onsets(lh, b)));
+      const need = Math.max(120, demand(rh, b), demand(lh, b));
       const w = Math.max(widest, need);
       if (cur.length && (w * (cur.length + 1) > budget || cur.length >= 4)) {
         systems.push(cur); cur = []; widest = 0;
@@ -451,7 +462,7 @@ ${bodyHtml}
     const key = String(chordData.key || 'C').replace(/m$/, '');
     const systems = window.ScoreRender.renderSheet({
       // Bigger digits need more room between noteheads.
-      systems: _scoreSystems(bars, rh, lh, W, Math.max(24, jpSize * 1.9)),
+      systems: _scoreSystems(bars, rh, lh, W, Math.max(24, jpSize * 1.9), jpSize * 0.9),
       rhNotes: rh, lhNotes: lh,
       timeSig: chordData.time_signature || '4/4', key, bpm: +chordData.bpm || 120,
       width: W, height: H,

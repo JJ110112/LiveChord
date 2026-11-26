@@ -376,6 +376,7 @@
       const makeNote = (keys, spec, tieIn, tieOut, midis, time) => {
         const sn = new VF.StaveNote({ keys, duration: spec.dur, clef });
         sn._lcBeats = spec.beats;
+        sn._lcDur = spec.dur;
         _attachDots(sn, spec);
         sn._lcMidis = midis || [];
         sn._lcTime = time;
@@ -509,55 +510,72 @@
       }
     },
 
-    /** Jianpu digits drawn ON the noteheads (score export option). Each digit
-     *  gets a thick white halo so it reads over the black notehead, staff
-     *  lines and stems, and a colour so it can't be mistaken for fingering
-     *  or a tuplet number. Tie continuations are not re-labelled. Stacked
-     *  chord tones a 2nd/3rd apart sit closer than one digit is tall, so the
-     *  colliding label moves to the right of the notehead. */
+    /** Jianpu digits for the score export. Each digit sits to the RIGHT of
+     *  its notehead (after the dot of a dotted note), so the notehead stays
+     *  visible and a quarter / half / whole can still be told apart. It gets
+     *  a white halo so it reads over staff lines and stems, and a colour so
+     *  it can't be mistaken for fingering. Tie continuations aren't
+     *  re-labelled.
+     *  Size follows the note value: half and longer at the chosen size,
+     *  quarter 0.9×, eighth 0.8×, 16th 0.7×, 32nd 0.6× — short notes sit
+     *  close together and get smaller digits.
+     *  Chord tones closer together than one digit is tall (a triad in 3rds)
+     *  stack in a column — highest note on top, one digit-height apart — so
+     *  digits never overlap at any size. */
     _drawJianpu(stavenotes) {
       const svg = this._context && this._context.svg;
       if (!svg) return;
       const NS = "http://www.w3.org/2000/svg";
-      const FONT = Math.max(8, Math.min(28, Number(this._opts.jianpuSize) || 15));
+      const BASE = Math.max(8, Math.min(28, Number(this._opts.jianpuSize) || 15));
+      const scaleFor = (beats) => (beats >= 2 ? 1 : beats >= 1 ? 0.9 : beats >= 0.5 ? 0.8 : beats >= 0.25 ? 0.7 : 0.6);
       for (const sn of stavenotes || []) {
         const midis = sn._lcMidis;
         if (!midis || !midis.length) continue;
-        let ys, x0, x1;
+        let ys, x1;
         try {
           ys = sn.getYs();
-          x0 = sn.getNoteHeadBeginX();
           x1 = sn.getNoteHeadEndX();
         } catch (_) { continue; }
-        const cx = (x0 + x1) / 2;
+        const FONT = Math.max(7, BASE * scaleFor(Number(sn._lcBeats) || 1));
+        const dotted = /d$/.test(String(sn._lcDur || ""));
+        const x = x1 + 2 + (dotted ? FONT * 0.45 : 0);
         const tied = new Set((sn._lcTieIn || []).map(t => t.index));
-        const order = midis.map((m, i) => i).sort((a, b) => ys[b] - ys[a]);
-        let lastCenterY = -1e9;
-        for (const idx of order) {
-          if (tied.has(idx)) continue;
-          const label = this._opts.jianpu(midis[idx], sn._lcTime);
-          if (!label) continue;
-          let x = cx;
-          if (Math.abs(ys[idx] - lastCenterY) < FONT - 0.5) {
-            x = x1 + 1 + FONT * 0.35 * String(label).length;
-          } else {
-            lastCenterY = ys[idx];
-          }
+        // Top to bottom (smaller y = higher pitch).
+        const items = midis.map((m, i) => i)
+          .filter(i => !tied.has(i))
+          .map(i => ({ y: ys[i], label: this._opts.jianpu(midis[i], sn._lcTime) }))
+          .filter(it => it.label)
+          .sort((a, b) => a.y - b.y);
+        if (!items.length) continue;
+        const STEP = FONT * 0.95;              // one digit height + a hair of halo
+        let crowded = false;
+        for (let k = 1; k < items.length; k++) {
+          if (items[k].y - items[k - 1].y < STEP) { crowded = true; break; }
+        }
+        let placed;
+        if (crowded) {
+          const mid = (items[0].y + items[items.length - 1].y) / 2;
+          const top = Math.max(FONT * 0.6, mid - STEP * (items.length - 1) / 2);
+          placed = items.map((it, k) => ({ y: top + k * STEP, label: it.label }));
+        } else {
+          placed = items.map(it => ({ y: it.y, label: it.label }));
+        }
+        for (const p of placed) {
           const t = document.createElementNS(NS, "text");
           t.setAttribute("x", x.toFixed(1));
-          t.setAttribute("y", ys[idx].toFixed(1));
+          t.setAttribute("y", p.y.toFixed(1));
           t.setAttribute("class", "lc-jp");
-          t.setAttribute("text-anchor", "middle");
+          t.setAttribute("text-anchor", "start");
           t.setAttribute("dominant-baseline", "central");
           t.setAttribute("font-family", "Arial, Helvetica, sans-serif");
-          t.setAttribute("font-size", String(FONT));
+          t.setAttribute("font-size", FONT.toFixed(1));
           t.setAttribute("font-weight", "700");
           t.setAttribute("fill", "#c62828");
           t.setAttribute("stroke", "#ffffff");
           t.setAttribute("stroke-width", (FONT * 0.28).toFixed(1));
           t.setAttribute("stroke-linejoin", "round");
           t.setAttribute("paint-order", "stroke");
-          t.textContent = label;
+          t.textContent = p.label;
           svg.appendChild(t);
         }
       }
