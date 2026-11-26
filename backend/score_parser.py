@@ -69,6 +69,9 @@ class _RawScore:
     timesig: list = field(default_factory=list)        # [(measure_idx, num, den)]
     tempos: list = field(default_factory=list)         # [(q, quarter_bpm)]
     key: Optional[dict] = None
+    # (page, q, x, y, staff) — where homr drew each note/rest on the page image
+    # (<!-- imgpos: x, y --> inside <note>); page index added by _concat.
+    anchors: list = field(default_factory=list)
 
 
 def _local(tag: str) -> str:
@@ -77,7 +80,8 @@ def _local(tag: str) -> str:
 
 def _strip_ns(root: ET.Element) -> ET.Element:
     for el in root.iter():
-        el.tag = _local(el.tag)
+        if isinstance(el.tag, str):        # comments keep their factory tag
+            el.tag = _local(el.tag)
     return root
 
 
@@ -101,7 +105,10 @@ def _read_root(path: Path) -> ET.Element:
     else:
         data = path.read_bytes()
     try:
-        root = _strip_ns(ET.fromstring(data))
+        # Keep comments: homr writes each note's page position as one.
+        parser = ET.XMLParser(target=ET.TreeBuilder(insert_comments=True))
+        parser.feed(data)
+        root = _strip_ns(parser.close())
     except ET.ParseError as e:
         raise ScoreParseError(f"invalid XML: {e}") from e
     if root.tag == "score-timewise":
@@ -127,6 +134,23 @@ def _metronome_bpm(met: ET.Element) -> Optional[float]:
         return None
     q = _UNIT_QUARTERS[unit] * (1.5 if met.find("beat-unit-dot") is not None else 1.0)
     return per_min * q
+
+
+_IMGPOS_RE = None
+
+
+def _imgpos(note_el: ET.Element) -> Optional[tuple]:
+    """(x, y) from homr's <!-- imgpos: x, y --> comment inside a <note>."""
+    global _IMGPOS_RE
+    if _IMGPOS_RE is None:
+        import re
+        _IMGPOS_RE = re.compile(r"imgpos:\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
+    for c in note_el:
+        if c.tag is ET.Comment and c.text:
+            mm = _IMGPOS_RE.search(c.text)
+            if mm:
+                return float(mm.group(1)), float(mm.group(2))
+    return None
 
 
 def _parse_raw(path: Path) -> _RawScore:
@@ -203,6 +227,10 @@ def _parse_raw(path: Path) -> _RawScore:
                         last_onset = pos
                         pos += dur
                         m["len"] = max(m["len"], pos)
+                    img = _imgpos(el)
+                    if img:
+                        m.setdefault("anchors", []).append(
+                            (onset, img[0], img[1], int(_num(el.find("staff"), 1)) or 1))
                     pitch = el.find("pitch")
                     if pitch is None or el.find("rest") is not None or dur <= 0:
                         continue
@@ -259,6 +287,8 @@ def _parse_raw(path: Path) -> _RawScore:
     for p_idx, ms in enumerate(per_part):
         for i, m in enumerate(ms):
             mq = raw.measure_q[i][0]
+            for onset, x, y, staff in m.get("anchors", []):
+                raw.anchors.append((0, mq + onset, x, y, staff))
             for nt in m["notes"]:
                 qdur = nt["dur"] + sum(d for _, _, d in nt["tie_extra"])
                 raw.notes.append(_RawNote(q=mq + nt["onset"], qdur=qdur, midi=nt["midi"],
@@ -283,7 +313,8 @@ def _concat(raws: list[_RawScore]) -> _RawScore:
                     key=next((r.key for r in raws if r.key), None))
     out.parts = max((r.parts for r in raws), key=len, default=[])
     q_off, m_off = 0.0, 0
-    for r in raws:
+    for page, r in enumerate(raws):
+        out.anchors += [(page, q + q_off, x, y, st) for _, q, x, y, st in r.anchors]
         out.measure_q += [(q + q_off, ln) for q, ln in r.measure_q]
         out.measure_numbers += r.measure_numbers
         for mi, num, den in r.timesig:
@@ -416,7 +447,10 @@ def _build(raw: _RawScore, explicit_tempo: bool) -> dict:
         "notes": notes,
         "right_hand": [n for n in notes if n["hand"] == "rh"],
         "left_hand": [n for n in notes if n["hand"] == "lh"],
-        "_raw_tempos": tm.points,   # consumed by to_midi, stripped before serving
+        "_raw_tempos": tm.points,
+        # Note/rest positions on the page images → sheet_chords.place_chords.
+        "_anchors": [{"page": pg, "time": _r(tm.seconds(q)), "x": x, "y": y, "staff": st}
+                     for pg, q, x, y, st in raw.anchors],   # consumed by to_midi, stripped before serving
     }
 
 

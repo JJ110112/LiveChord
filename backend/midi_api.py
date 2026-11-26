@@ -62,6 +62,7 @@ class _MidiJob:
     error_msg: str = ""
     audio_url: str = ""
     warnings: list = field(default_factory=list)
+    chords_path: str = ""           # printed chord symbols from a sheet (OMR), JSON
 
 
 _jobs: dict[str, _MidiJob] = {}
@@ -101,6 +102,8 @@ def _run_ingest(job: _MidiJob) -> dict:
         "--out", str(out_path),
         "--progress", str(progress_path),
     ]
+    if job.chords_path:
+        cmd += ["--chords", job.chords_path]
     env = dict(os.environ)
     env.setdefault("PYTHONIOENCODING", "utf-8")
     proc = subprocess.Popen(
@@ -174,10 +177,13 @@ def _worker_loop():
                 job.stage = "error"
                 job.error_msg = str(e)[:400]
         finally:
-            try:
-                Path(job.midi_path).unlink(missing_ok=True)
-            except OSError:
-                pass
+            for p in (job.midi_path, job.chords_path):
+                if not p:
+                    continue
+                try:
+                    Path(p).unlink(missing_ok=True)
+                except OSError:
+                    pass
 
 
 # ---------------------------------------------------------------------------
@@ -202,19 +208,28 @@ def upload_midi(file: UploadFile = File(...), username: str = Depends(get_user_o
     return {"job_id": job_id, "status": "queued"}
 
 
-def enqueue_midi_bytes(data: bytes, ext: str, title: str, username: str) -> str:
+def enqueue_midi_bytes(data: bytes, ext: str, title: str, username: str,
+                       chords: Optional[list] = None) -> str:
     """Queue a validated MIDI payload for ingest; returns the MIDI job_id.
 
     Shared by the upload endpoint and the OMR pipeline (sheet music →
-    score.mid → same ingest path → /player?hash=).
+    score.mid → same ingest path → /player?hash=). ``chords`` = chord symbols
+    printed on the sheet ([{time, chord}]); the ingest uses them instead of
+    detecting chords from the notes.
     """
     job_id = generate_job_id()
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     tmp_path = TMP_DIR / f"{job_id}{ext}"
     tmp_path.write_bytes(data)
+    chords_path = ""
+    if chords:
+        cp = TMP_DIR / f"{job_id}.chords.json"
+        cp.write_text(json.dumps(chords, ensure_ascii=False), encoding="utf-8")
+        chords_path = str(cp)
     job = _MidiJob(
         job_id=job_id, username=username, title=title or "MIDI",
         midi_path=str(tmp_path), file_hash=compute_file_hash(str(tmp_path)),
+        chords_path=chords_path,
     )
     with _lock:
         _jobs[job_id] = job

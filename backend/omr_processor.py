@@ -333,10 +333,12 @@ def process_job(job: OmrJob):
     _set(job, status=RUNNING_OMR, pages=len(pages))
 
     xmls: list[Path] = []
+    ok_pages: list[Path] = []      # page images that produced MusicXML, same order
     for i, img in enumerate(pages, 1):
         _set(job, page=i)
         try:
             xmls.append(run_engine(job.engine, img, d / "musicxml"))
+            ok_pages.append(img)
         except OmrError as e:
             # Keep going: one unreadable page shouldn't sink a 10-page score,
             # but the gap is reported — never silently dropped.
@@ -346,13 +348,24 @@ def process_job(job: OmrJob):
         raise OmrError("OMR produced no MusicXML for any page; " + "; ".join(job.warnings))
 
     _set(job, status=RUNNING_PARSE)
-    score = parse_musicxml(xmls, fallback_bpm=detect_page_tempo(pages[0], job))
+    text = read_sheet_text(ok_pages, job)
+    score = parse_musicxml(xmls, fallback_bpm=text.get("bpm"))
+    # Printed chord symbols (Am, F, B♭) — OMR reads none, so OCR + note
+    # positions; empty when the sheet prints no chord names.
+    from sheet_chords import place_chords
+    try:
+        symbols = place_chords(text.get("pages") or [], score.get("_anchors") or [],
+                               page_heights=text.get("heights"))
+    except Exception:  # noqa: BLE001 — chords are a bonus; the score stands
+        logger.exception("omr %s: chord symbol placement failed", job.job_id)
+        symbols = []
+    score["chord_symbols"] = symbols
     to_midi(score, d / "score.mid")
     score = public_view(score)
     _set(job, title=derive_title(job.filenames, score.get("title", "")))
     _write_json_atomic(d / "score.json", score)
     if job.to_midi:
-        _handoff_midi(job, d / "score.mid")
+        _handoff_midi(job, d / "score.mid", symbols)
     _write_json_atomic(d / "result.json", {
         "job": {"job_id": job.job_id, "engine": job.engine, "filenames": job.filenames,
                 "title": job.title, "pages": len(pages), "pages_recognized": len(xmls),
@@ -364,19 +377,22 @@ def process_job(job: OmrJob):
     })
 
 
-TEMPO_OCR_TIMEOUT_S = 180
+TEXT_OCR_TIMEOUT_S = 300
 
 
-def detect_page_tempo(image: Path, job: Optional[OmrJob] = None) -> Optional[float]:
-    """Metronome mark on page 1 via omr_tempo.py in a subprocess (OCR is an
-    ONNX/CPU workload — kept off the server GIL). None when there is no mark
-    or OCR is unavailable; the parser then falls back to 120 and score.json
-    says tempo_source="default" (not job.warnings — the upload UI counts
-    those as skipped pages)."""
+def read_sheet_text(images: list, job: Optional[OmrJob] = None) -> dict:
+    """OCR every recognised page via omr_tempo.py in ONE subprocess (an
+    ONNX/CPU workload kept off the server GIL; the model loads once).
+    Returns {"bpm", "heights", "pages"}; on failure bpm is None and pages
+    empty — the parser falls back to 120 (tempo_source="default") and the
+    chords to detection. The outcome is kept on the job for result.json, not
+    in job.warnings (the upload UI counts those as skipped pages)."""
     script = Path(__file__).resolve().parent / "omr_tempo.py"
+    if not images:
+        return {"bpm": None, "heights": [], "pages": []}
     try:
-        proc = subprocess.run([sys.executable, str(script), str(image)],
-                              capture_output=True, timeout=TEMPO_OCR_TIMEOUT_S,
+        proc = subprocess.run([sys.executable, str(script), *[str(p) for p in images]],
+                              capture_output=True, timeout=TEXT_OCR_TIMEOUT_S,
                               encoding="utf-8", errors="replace", cwd=str(script.parent))
         line = next((ln for ln in reversed((proc.stdout or "").splitlines()) if ln.startswith("{")), "")
         out = json.loads(line) if line else {}
@@ -386,21 +402,22 @@ def detect_page_tempo(image: Path, job: Optional[OmrJob] = None) -> Optional[flo
     if not out and proc_err:
         out = {"bpm": None, "error": proc_err}
     if job is not None:
-        job.tempo_ocr = out
-    bpm = out.get("bpm")
-    if not bpm:
+        job.tempo_ocr = {"bpm": out.get("bpm"), "error": out.get("error"),
+                         "boxes": sum(len(p) for p in out.get("pages") or [])}
+    if not out.get("bpm"):
         logger.info("omr %s: no tempo mark read (%s); default BPM",
                     job.job_id if job else "-", out.get("error") or "none found")
-    return float(bpm) if bpm else None
+    return out
 
 
-def _handoff_midi(job: OmrJob, midi_path: Path):
+def _handoff_midi(job: OmrJob, midi_path: Path, chords: Optional[list] = None):
     """Queue score.mid on the regular MIDI ingest path (chords, beats,
     FluidSynth render → /player?hash=). A failure here doesn't fail the OMR
     job — MusicXML/MIDI downloads are still valid — but it is recorded."""
     try:
         from midi_api import enqueue_midi_bytes
-        mid = enqueue_midi_bytes(midi_path.read_bytes(), ".mid", job.title, job.requested_by)
+        mid = enqueue_midi_bytes(midi_path.read_bytes(), ".mid", job.title, job.requested_by,
+                                 chords=chords or None)
         _set(job, midi_job_id=mid)
     except Exception as e:  # noqa: BLE001
         logger.exception("omr %s: MIDI hand-off failed", job.job_id)

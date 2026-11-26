@@ -235,11 +235,11 @@ class TestOmrProcessor(_TmpDir):
     def setUp(self):
         super().setUp()
         # No real OCR subprocess in unit tests (blank fixture pages anyway).
-        self._orig_tempo = omr_processor.detect_page_tempo
-        omr_processor.detect_page_tempo = lambda image, job=None: None
+        self._orig_text = omr_processor.read_sheet_text
+        omr_processor.read_sheet_text = lambda images, job=None: {"bpm": None, "pages": []}
 
     def tearDown(self):
-        omr_processor.detect_page_tempo = self._orig_tempo
+        omr_processor.read_sheet_text = self._orig_text
         super().tearDown()
 
     def test_pdf_renders_one_png_per_page(self):
@@ -356,7 +356,7 @@ class TestMidiHandoff(_TmpDir):
         import midi_api
         calls = []
         orig_enq = midi_api.enqueue_midi_bytes
-        midi_api.enqueue_midi_bytes = lambda data, ext, title, user: calls.append((data[:4], ext, title, user)) or "m" * 12
+        midi_api.enqueue_midi_bytes = lambda data, ext, title, user, chords=None: calls.append((data[:4], ext, title, user)) or "m" * 12
         omr_processor.run_engine = fake_run
         try:
             from PIL import Image

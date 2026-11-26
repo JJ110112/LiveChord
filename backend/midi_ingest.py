@@ -516,7 +516,40 @@ def _atomic_write(path: Path, payload: dict) -> None:
     os.replace(tmp, path)
 
 
-def ingest(midi_path: str, job_id: str, title: str, progress_cb=None) -> dict:
+def sheet_chord_timeline(symbols: List[dict], detected: List[dict], duration: float,
+                         warnings: List[str]) -> List[dict]:
+    """Chords printed on the sheet, each lasting to the next symbol. Before
+    the first symbol (a pickup with no chord printed) the detected chords
+    stay. Names chord_table can't voice are dropped (the previous chord
+    carries on) and reported."""
+    from chord_table import CHORD_INTERVALS, parse_chord
+    from sheet_chords import chord_timeline
+
+    ok, bad = [], []
+    for c in symbols:
+        root, quality, _ = parse_chord(str(c.get("chord") or ""))
+        if root and quality in CHORD_INTERVALS:
+            ok.append({"time": float(c["time"]), "chord": c["chord"]})
+        else:
+            bad.append(c.get("chord"))
+    if bad:
+        warnings.append(f"printed chords not understood, skipped: {sorted(set(map(str, bad)))}")
+    timeline = chord_timeline(sorted(ok, key=lambda c: c["time"]), duration)
+    if not timeline:
+        return detected
+    first = timeline[0]["time"]
+    lead = []
+    for c in detected:
+        if c["time"] >= first - 1e-3:
+            break
+        lead.append({**c, "end": round(min(c["end"], first), 3)})
+    for c in timeline:
+        c["source"] = "sheet"
+    return lead + timeline
+
+
+def ingest(midi_path: str, job_id: str, title: str, progress_cb=None,
+           sheet_chords: Optional[List[dict]] = None) -> dict:
     import pretty_midi
     from chord_cache import song_hash, chord_file_for, ensure_chord_bucket
 
@@ -533,6 +566,11 @@ def ingest(midi_path: str, job_id: str, title: str, progress_cb=None) -> dict:
     beats, downbeats, bpm, ts, tempo_curve = _grid(midi, duration)
     bars = _bars(downbeats, beats, duration)
     chords = detect_chords(notes, bars)
+    chord_source = "detected"
+    if sheet_chords:
+        chords = sheet_chord_timeline(sheet_chords, chords, duration, warnings)
+        if any(c.get("source") == "sheet" for c in chords):
+            chord_source = "sheet"
     if not chords:
         raise ValueError("no chords could be derived from this MIDI")
     key = detect_key(midi, notes)
@@ -575,6 +613,7 @@ def ingest(midi_path: str, job_id: str, title: str, progress_cb=None) -> dict:
         "source": SOURCE_TAG,
         "title": title,
         "chords": chords,
+        "chord_source": chord_source,   # "sheet" = printed on the uploaded score
         "duration": duration,
         "bpm": bpm,
         "beats": beats,
@@ -643,6 +682,7 @@ def main(argv=None) -> int:
     ap.add_argument("--title", default="")
     ap.add_argument("--out", required=True, help="result JSON path")
     ap.add_argument("--progress", default="", help="optional progress JSON path")
+    ap.add_argument("--chords", default="", help="optional JSON [{time, chord}] printed on the sheet")
     args = ap.parse_args(argv)
 
     def progress_cb(stage: str, pct: int):
@@ -654,7 +694,9 @@ def main(argv=None) -> int:
             pass
 
     try:
-        result = ingest(args.midi, args.job_id, args.title or Path(args.midi).stem, progress_cb)
+        sheet = json.loads(Path(args.chords).read_text(encoding="utf-8")) if args.chords else None
+        result = ingest(args.midi, args.job_id, args.title or Path(args.midi).stem, progress_cb,
+                        sheet_chords=sheet)
         result["ok"] = True
     except Exception as e:  # surfaced to the parent as a job error
         result = {"ok": False, "error": f"{type(e).__name__}: {e}"}
