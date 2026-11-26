@@ -352,7 +352,7 @@
 }
 
 .rv-item .rv-jianpu {
-  font-size: 11px;
+  font-size: 16px;
   color: var(--text-dim);
   margin-top: 2px;
 }
@@ -371,6 +371,10 @@
 body.no-jianpu .rv-jianpu,
 body.no-jianpu .chord-jianpu,
 body.no-jianpu .melody-jianpu { display: none !important; }
+
+/* Chord-card timestamp: hidden unless Tools > 時間 sets body.show-chord-time. */
+body:not(.show-chord-time) .rv-time,
+body:not(.show-chord-time) .chord-time { display: none !important; }
 
 .rv-item canvas {
   margin-top: 4px;
@@ -404,7 +408,8 @@ body.no-jianpu .melody-jianpu { display: none !important; }
            max(4px, calc(10px * var(--ribbon-scale, 1)));
 }
 .rv-item .rv-jianpu {
-  font-size: max(7px, calc(11px * var(--ribbon-scale, 1)));
+  font-size: max(10px, calc(16px * var(--ribbon-scale, 1)));
+  font-weight: 600;
 }
 .rv-item .rv-time {
   font-size: max(7px, calc(10px * var(--ribbon-scale, 1)));
@@ -3380,15 +3385,17 @@ body.no-score #scoreLayer { display: none !important; }
    card's background tint. */
 .beat-active {
   background-color: #a855f7 !important;   /* rich purple-500 core */
-  width: 7px !important;
-  height: 7px !important;
+  /* Grow via transform only — changing width/height here resized the
+     height:auto beat row each beat, nudging every card below up/down. */
   box-shadow:
     0 0 3px rgba(216, 180, 254, 0.9),
     0 0 10px rgba(147, 51, 234, 1),
     0 0 22px rgba(126, 34, 206, 0.75) !important;
-  transform: scale(1.25);
+  transform: scale(1.75);
   transition: all 0.1s ease-out;
 }
+.beat-dot.is-downbeat.beat-active { transform: scale(1.45); }
+.rv-beats-metered .beat-dot.beat-active { transform: scale(1.25); }
 .beat-dot.is-downbeat.beat-active {
   /* Downbeat in the active moment — bigger halo, same hue family */
   background-color: #9333ea !important;

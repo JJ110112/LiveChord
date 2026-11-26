@@ -6698,6 +6698,28 @@
   }
   _applyJianpuVisibility();
 
+  // Chord-card timestamp toggle (Tools → 時間). Off by default — the time is
+  // rarely needed while playing and adds clutter; body.show-chord-time reveals it.
+  let _showChordTime = localStorage.getItem("livechord_show_chord_time") === "true";
+  function _applyChordTimeVisibility() {
+    document.body.classList.toggle("show-chord-time", _showChordTime);
+    const lab = document.getElementById("btnToggleChordTimeLabel");
+    if (lab) lab.textContent = _t(_showChordTime ? "player.tools.chord_time_on" : "player.tools.chord_time_off");
+    const btn = document.getElementById("btnToggleChordTime");
+    if (btn) btn.setAttribute("aria-pressed", _showChordTime ? "true" : "false");
+  }
+  const btnToggleChordTime = $("#btnToggleChordTime");
+  if (btnToggleChordTime) {
+    btnToggleChordTime.addEventListener("click", () => {
+      _showChordTime = !_showChordTime;
+      try { localStorage.setItem("livechord_show_chord_time", _showChordTime ? "true" : "false"); } catch (_) {}
+      _applyChordTimeVisibility();
+    });
+  }
+  _applyChordTimeVisibility();
+  document.addEventListener("livechord:langchange", _applyChordTimeVisibility);
+  document.addEventListener("livechord:i18nready",  _applyChordTimeVisibility);
+
   // Tools → 唸和弦: off → name ("降B 小七") → degree ("六級小", same 1 as 首調
   // jianpu). Says each chord `lead` ms before it starts so the word lands on
   // the change; repeated cards of the same chord (bar splits) are not
