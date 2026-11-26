@@ -28,11 +28,11 @@
   const NAMES_DISPLAY = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
   const SHARP_ROOTS = new Set(["G", "D", "A", "E", "B", "F#", "C#"]);
 
-  // 12 roots in circle-of-fifths order (same order as progression-library.js).
+  // 12 roots in chromatic order, display spelling (same as progression-library.js).
   const KEYS = [
-    { name: "C", pc: 0 }, { name: "G", pc: 7 }, { name: "D", pc: 2 }, { name: "A", pc: 9 },
-    { name: "E", pc: 4 }, { name: "B", pc: 11 }, { name: "F#", pc: 6 }, { name: "F", pc: 5 },
-    { name: "Bb", pc: 10 }, { name: "Eb", pc: 3 }, { name: "Ab", pc: 8 }, { name: "Db", pc: 1 },
+    { name: "C", pc: 0 }, { name: "C#", pc: 1 }, { name: "D", pc: 2 }, { name: "Eb", pc: 3 },
+    { name: "E", pc: 4 }, { name: "F", pc: 5 }, { name: "F#", pc: 6 }, { name: "G", pc: 7 },
+    { name: "Ab", pc: 8 }, { name: "A", pc: 9 }, { name: "Bb", pc: 10 }, { name: "B", pc: 11 },
   ];
 
   function mod12(v) { return ((v % 12) + 12) % 12; }
@@ -851,7 +851,7 @@
    */
   function renderInto(host, opts = {}) {
     const state = {
-      root: KEYS.some((k) => k.name === opts.root) ? opts.root : "C",
+      root: opts.root ? rootFromKey(opts.root) : "C",
       scaleId: getScale(opts.scaleId || "major").id,
       instrument: opts.instrument === "guitar" ? "guitar" : "piano",
       labelMode: opts.labelMode === "degree" ? "degree" : "name",
@@ -864,7 +864,7 @@
       try {
         const saved = JSON.parse(localStorage.getItem(state.persistKey) || "null");
         if (saved && typeof saved === "object") {
-          if (!opts.root && KEYS.some((k) => k.name === saved.root)) state.root = saved.root;
+          if (!opts.root && saved.root) state.root = rootFromKey(saved.root);
           if (!opts.scaleId && SCALES.some((s) => s.id === saved.scaleId)) { state.scaleId = saved.scaleId; state.cat = getScale(saved.scaleId).cat; }
           if (saved.instrument === "guitar" || saved.instrument === "piano") state.instrument = saved.instrument;
           if (saved.labelMode === "degree" || saved.labelMode === "name") state.labelMode = saved.labelMode;
@@ -1028,7 +1028,7 @@
     return {
       setState(patch) {
         if (!patch) return;
-        if (patch.root && KEYS.some((k) => k.name === patch.root)) state.root = patch.root;
+        if (patch.root) state.root = rootFromKey(patch.root);
         if (patch.scaleId && SCALES.some((s) => s.id === patch.scaleId)) { state.scaleId = patch.scaleId; state.cat = getScale(patch.scaleId).cat; }
         if (patch.instrument === "guitar" || patch.instrument === "piano") state.instrument = patch.instrument;
         render();
