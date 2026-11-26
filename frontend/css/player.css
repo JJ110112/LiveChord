@@ -4584,6 +4584,19 @@ body.no-score #scoreLayer { display: none !important; }
 [data-theme="sakura"] .rv-item .rv-jianpu .rv-jp-bass,
 [data-theme="sunny"] .rv-item .rv-jianpu .rv-jp-bass,
 [data-theme="sky"] .rv-item .rv-jianpu .rv-jp-bass { color: #fff; background: rgb(46, 125, 50); }
+/* On the active card the chord name sits on the theme's saturated
+   --chord-gradient pill, where green text drops to ~1:1 contrast on the
+   light themes (purple / pink / blue / teal pills). Draw the bass as a lime
+   chip with dark text instead — 14.9:1 inside, stands off every pill. */
+.rv-item.active .rv-chord-name .rv-bass-hint,
+[data-theme] .rv-item.active .rv-chord-name .rv-bass-hint {
+  color: #0b1a00;
+  background: rgba(178, 255, 89, 0.95);
+  border-radius: 4px;
+  padding: 0 3px;
+  margin-left: 2px;
+  text-shadow: none;
+}
 
 /* ---- Cross-device sync (Tools → 同步). Leader row: speaker-delay slider. */
 .sync-latency-row {
