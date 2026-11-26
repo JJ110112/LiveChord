@@ -337,9 +337,11 @@
         return sn;
       };
 
-      const makeNote = (keys, spec, tieIn, tieOut) => {
+      const makeNote = (keys, spec, tieIn, tieOut, midis, time) => {
         const sn = new VF.StaveNote({ keys, duration: spec.dur, clef });
         sn._lcBeats = spec.beats;
+        sn._lcMidis = midis || [];
+        sn._lcTime = time;
         sn._lcTieIn = tieIn || [];
         sn._lcTieOut = tieOut || [];
         keys.forEach((k, idx) => {
@@ -400,7 +402,9 @@
             if ((i === 0 && item.crossesIn) || i > 0) tieIn.push({ id, index: idx });
             if ((i === durSpecs.length - 1 && item.crossesOut) || i < durSpecs.length - 1) tieOut.push({ id, index: idx });
           });
-          notes.push(keys.length ? makeNote(keys, durSpecs[i], tieIn, tieOut) : makeRest(durSpecs[i]));
+          notes.push(keys.length
+            ? makeNote(keys, durSpecs[i], tieIn, tieOut, items.map(it => it.pitch), t0)
+            : makeRest(durSpecs[i]));
         }
         prevEnd = Math.max(prevEnd, t0 + noteBeats * quarterSecs);
       }
@@ -446,12 +450,123 @@
         const stEnd = stave.getX() + stave.getWidth();
         const stStart = (typeof stave.getNoteStartX === "function") ? stave.getNoteStartX() : stave.getX();
         const musicW = Math.max(40, stEnd - stStart - 44);
+        // Export only (opts.beams): beam eighths/sixteenths per beat so a run
+        // of 16ths reads as a group and drops its flags. Must exist before
+        // format() so flags aren't counted into the width.
+        let beams = [];
+        if (this._opts && this._opts.beams && VF.Beam && VF.Beam.generateBeams) {
+          try {
+            const groups = meter.denominator === 8 && meter.numerator % 3 === 0
+              ? [new VF.Fraction(3, 8)] : [new VF.Fraction(1, 4)];
+            beams = VF.Beam.generateBeams(stavenotes, { groups });
+          } catch (_) { beams = []; }
+        }
         new VF.Formatter().joinVoices([voice]).format([voice], musicW);
         voice.draw(this._context, stave);
+        beams.forEach(b => { try { b.setContext(this._context).draw(); } catch (_) {} });
         this._drawTiesForNotes(stavenotes);
+        if (this._opts && typeof this._opts.jianpu === "function") this._drawJianpu(stavenotes);
       } catch (e) {
         console.warn("[score-render] voice draw failed", e);
       }
+    },
+
+    /** Jianpu digits drawn ON the noteheads (score export option). Each digit
+     *  gets a thick white halo so it reads over the black notehead, staff
+     *  lines and stems, and a colour so it can't be mistaken for fingering
+     *  or a tuplet number. Tie continuations are not re-labelled. Stacked
+     *  chord tones a 2nd/3rd apart sit closer than one digit is tall, so the
+     *  colliding label moves to the right of the notehead. */
+    _drawJianpu(stavenotes) {
+      const svg = this._context && this._context.svg;
+      if (!svg) return;
+      const NS = "http://www.w3.org/2000/svg";
+      const FONT = 12;
+      for (const sn of stavenotes || []) {
+        const midis = sn._lcMidis;
+        if (!midis || !midis.length) continue;
+        let ys, x0, x1;
+        try {
+          ys = sn.getYs();
+          x0 = sn.getNoteHeadBeginX();
+          x1 = sn.getNoteHeadEndX();
+        } catch (_) { continue; }
+        const cx = (x0 + x1) / 2;
+        const tied = new Set((sn._lcTieIn || []).map(t => t.index));
+        const order = midis.map((m, i) => i).sort((a, b) => ys[b] - ys[a]);
+        let lastCenterY = -1e9;
+        for (const idx of order) {
+          if (tied.has(idx)) continue;
+          const label = this._opts.jianpu(midis[idx], sn._lcTime);
+          if (!label) continue;
+          let x = cx;
+          if (Math.abs(ys[idx] - lastCenterY) < FONT - 0.5) {
+            x = x1 + 1 + FONT * 0.35 * String(label).length;
+          } else {
+            lastCenterY = ys[idx];
+          }
+          const t = document.createElementNS(NS, "text");
+          t.setAttribute("x", x.toFixed(1));
+          t.setAttribute("y", ys[idx].toFixed(1));
+          t.setAttribute("class", "lc-jp");
+          t.setAttribute("text-anchor", "middle");
+          t.setAttribute("dominant-baseline", "central");
+          t.setAttribute("font-family", "Arial, Helvetica, sans-serif");
+          t.setAttribute("font-size", String(FONT));
+          t.setAttribute("font-weight", "700");
+          t.setAttribute("fill", "#c62828");
+          t.setAttribute("stroke", "#ffffff");
+          t.setAttribute("stroke-width", "3.5");
+          t.setAttribute("stroke-linejoin", "round");
+          t.setAttribute("paint-order", "stroke");
+          t.textContent = label;
+          svg.appendChild(t);
+        }
+      }
+    },
+
+    /** Whole-song sheet for export. Renders each system off-screen with a
+     *  private instance (the live #scoreLayer state is untouched) and returns
+     *  [{ svg: "<svg viewBox…>", width, height, start, end, labels:[{x,text}] }].
+     *  opts: { systems: [[{start,end}, …], …], rhNotes, lhNotes, timeSig, key,
+     *          bpm, width, height, jianpu?: (midi, t) => string,
+     *          chords?: [{time, text}] } */
+    renderSheet(opts) {
+      const VF = _VF();
+      if (!VF) throw new Error("VexFlow not loaded");
+      const W = opts.width || 760;
+      const H = opts.height || 280;
+      const host = document.createElement("div");
+      host.style.cssText = "position:absolute;left:-20000px;top:0;width:" + W + "px;height:" + H + "px;overflow:hidden;";
+      document.body.appendChild(host);
+      const r = Object.create(ScoreRender);
+      const out = [];
+      try {
+        for (const bars of opts.systems || []) {
+          if (!bars.length) continue;
+          const start = bars[0].start;
+          const end = bars[bars.length - 1].end;
+          if (!r.init(host, { width: W, height: H })) throw new Error("renderer init failed");
+          r.render({
+            timeRange: { start, end },
+            barLines: bars.map(b => b.start),
+            timeSig: opts.timeSig, key: opts.key, bpm: opts.bpm,
+            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, beams: true,
+          });
+          const svgEl = host.querySelector("svg");
+          if (!svgEl) continue;
+          svgEl.setAttribute("viewBox", "0 0 " + W + " " + H);
+          svgEl.removeAttribute("style");
+          const labels = (opts.chords || [])
+            .filter(c => c.time >= start - 0.001 && c.time < end - 0.001)
+            .map(c => ({ x: r.timeToX(c.time), text: c.text }));
+          out.push({ svg: svgEl.outerHTML, width: W, height: H, start, end, labels });
+        }
+      } finally {
+        r.destroy();
+        host.remove();
+      }
+      return out;
     },
 
     _drawTiesForNotes(stavenotes) {

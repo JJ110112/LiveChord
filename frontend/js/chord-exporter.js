@@ -363,6 +363,176 @@ ${bodyHtml}
   }
 
   // -------------------------------------------------------------
+  // Sheet-music (grand staff) PDF — whole song through ScoreRender.renderSheet,
+  // optional jianpu digits on the noteheads. Same new-tab print pattern as the
+  // chord chart (see CLAUDE.md "Print PDF").
+  // -------------------------------------------------------------
+  const _JP_LABELS = ['1', '♯1', '2', '♭3', '3', '4', '♯4', '5', '♭6', '6', '♭7', '7'];
+
+  function _noteTime(e) { return +(e.time != null ? e.time : e.start) || 0; }
+  function _noteEnd(e) {
+    const t = _noteTime(e);
+    const d = +e.duration;
+    if (Number.isFinite(d) && d > 0) return t + d;
+    const end = +e.end;
+    return Number.isFinite(end) && end > t ? end : t + 0.25;
+  }
+
+  // Bar windows covering every note: downbeats[] when the song has them (a
+  // pickup before the first downbeat becomes one full-length bar ending on
+  // it, so its rhythm is notated at the right speed), else a uniform grid.
+  function _scoreBars(chordData, notes) {
+    if (!notes.length) return [];
+    let first = Infinity, last = -Infinity;
+    for (const n of notes) {
+      first = Math.min(first, _noteTime(n));
+      last = Math.max(last, _noteEnd(n));
+    }
+    const m = String(chordData.time_signature || '4/4').match(/^(\d+)\/(\d+)$/);
+    const meterQ = m ? (+m[1]) * 4 / (+m[2]) : 4;
+    const downs = (Array.isArray(chordData.downbeats) ? chordData.downbeats : [])
+      .map(Number).filter(Number.isFinite).sort((a, b) => a - b);
+    let barLen = (60 / Math.max(40, +chordData.bpm || 120)) * meterQ;
+    const pts = [];
+    if (downs.length >= 2) {
+      const gaps = downs.slice(1).map((d, i) => d - downs[i]).sort((a, b) => a - b);
+      barLen = gaps[Math.floor(gaps.length / 2)] || barLen;
+      // A short first bar is a pickup (sheet-music MIDI writes it as its own
+      // 2/4 etc.); drop its downbeat so the pickup is notated as a full bar
+      // that ends on the first real bar line, with leading rests.
+      if (downs.length >= 3 && downs[1] - downs[0] < 0.9 * barLen) downs.shift();
+      let t = downs[0];
+      while (t > first + 0.05) t -= barLen;
+      for (; t < downs[0] - 0.05; t += barLen) pts.push(t);
+      pts.push(...downs);
+    } else {
+      pts.push(0);
+    }
+    while (pts[pts.length - 1] < last - 0.05) pts.push(pts[pts.length - 1] + barLen);
+    const bars = [];
+    for (let i = 0; i + 1 < pts.length; i++) {
+      if (pts[i + 1] <= first + 0.01 || pts[i] >= last - 0.01) continue;
+      if (pts[i + 1] - pts[i] > 0.05) bars.push({ start: pts[i], end: pts[i + 1] });
+    }
+    return bars;
+  }
+
+  // Greedy line breaking: a bar asks for ~24 px per onset on its busier staff
+  // (digits need room between noteheads), at least 120 px, max 4 bars a line.
+  // ScoreRender gives every bar in a line the same width, so the line's
+  // budget is spent by its busiest bar times the bar count.
+  function _scoreSystems(bars, rh, lh, width) {
+    const onsets = (evs, b) => new Set(evs
+      .filter(e => _noteTime(e) >= b.start - 0.02 && _noteTime(e) < b.end - 0.02)
+      .map(e => Math.round(_noteTime(e) * 50))).size;
+    const budget = width - 18 - 40 - 96;
+    const systems = [];
+    let cur = [], widest = 0;
+    for (const b of bars) {
+      const need = Math.max(120, 24 * Math.max(onsets(rh, b), onsets(lh, b)));
+      const w = Math.max(widest, need);
+      if (cur.length && (w * (cur.length + 1) > budget || cur.length >= 4)) {
+        systems.push(cur); cur = []; widest = 0;
+      }
+      cur.push(b); widest = Math.max(widest, need);
+    }
+    if (cur.length) systems.push(cur);
+    return systems;
+  }
+
+  function _buildScoreHtml(opts) {
+    const { chordData, score, title, withJianpu } = opts;
+    const W = 760, H = 280;
+    const rh = score.rh || [], lh = score.lh || [];
+    const bars = _scoreBars(chordData, rh.concat(lh));
+    if (!bars.length) throw new Error(_t('player.export.score_no_notes'));
+    const tonic = score.jianpuTonic || 0;
+    const key = String(chordData.key || 'C').replace(/m$/, '');
+    const systems = window.ScoreRender.renderSheet({
+      systems: _scoreSystems(bars, rh, lh, W),
+      rhNotes: rh, lhNotes: lh,
+      timeSig: chordData.time_signature || '4/4', key, bpm: +chordData.bpm || 120,
+      width: W, height: H,
+      jianpu: withJianpu ? (midi) => _JP_LABELS[((midi - tonic) % 12 + 12) % 12] : null,
+      chords: (chordData.chords || []).map(c => ({ time: +c.time, text: c.chord || '' }))
+        .filter(c => c.text && c.text !== 'N'),
+    });
+    const titleText = title || _t('player.export.untitled');
+    const meta = [`Key: ${chordData.key || '?'}`, `Time: ${chordData.time_signature || '4/4'}`];
+    if (chordData.bpm) meta.push(`BPM: ${Math.round(chordData.bpm)}`);
+    if (withJianpu) meta.push(_t('player.export.score_jianpu_meta', { tonic: score.jianpuTonicName || 'C' }));
+    let body = `<h1>${_escapeHtml(titleText)}</h1><div class="sc-meta">${_escapeHtml(meta.join('   |   '))}</div>`;
+    let barNo = 1;
+    for (const sys of systems) {
+      const labels = sys.labels.map(l =>
+        `<span style="left:${(l.x / sys.width * 100).toFixed(2)}%">${_escapeHtml(l.text)}</span>`).join('');
+      body += `<div class="sc-sys"><div class="sc-chords"><b class="sc-no">${barNo}</b>${labels}</div>${sys.svg}</div>`;
+      barNo += bars.filter(b => b.start >= sys.start - 0.001 && b.start < sys.end - 0.001).length;
+    }
+    const css = `
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      html, body { background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      body { padding: 14mm 12mm; font-family: Georgia, "Noto Sans TC", serif; max-width: 210mm; margin: 0 auto; }
+      h1 { font-size: 20pt; text-align: center; margin-bottom: 2mm; }
+      .sc-meta { font-size: 10pt; color: #333; text-align: center; margin-bottom: 5mm; }
+      .sc-sys { break-inside: avoid; page-break-inside: avoid; margin-bottom: 1mm; }
+      .sc-chords { position: relative; height: 16px; font: 700 12px Arial, Helvetica, sans-serif; }
+      .sc-chords span { position: absolute; top: 0; white-space: nowrap; }
+      .sc-no { position: absolute; left: 0; top: 2px; font: italic 10px Georgia, serif; color: #555; }
+      .sc-sys svg { display: block; width: 100%; height: auto; }
+      .sc-controls { position: fixed; top: 12px; right: 12px; display: flex; gap: 8px; }
+      .sc-controls button { font-family: system-ui, sans-serif; font-size: 14px; padding: 8px 14px; border: 1px solid #888; background: #f5f5f5; border-radius: 6px; cursor: pointer; }
+      @media print { .sc-controls { display: none !important; } body { padding: 0; max-width: none; } @page { margin: 1.2cm; } }
+    `;
+    const lang = (document.documentElement.lang || 'en');
+    return `<!DOCTYPE html>
+<html lang="${_escapeHtml(lang)}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${_escapeHtml(titleText)} — LiveChord</title>
+<style>${css}</style>
+</head>
+<body>
+<div class="sc-controls">
+  <button id="scPrint" type="button">${_escapeHtml(_t('player.export.download'))}</button>
+  <button id="scClose" type="button">✕</button>
+</div>
+${body}
+<script>
+  function _doPrint() { try { window.print(); } catch (e) {} }
+  document.getElementById('scPrint').addEventListener('click', _doPrint);
+  document.getElementById('scClose').addEventListener('click', function(){ window.close(); });
+  if (document.readyState === 'complete') setTimeout(_doPrint, 250);
+  else window.addEventListener('load', function(){ setTimeout(_doPrint, 250); });
+</` + `script>
+</body>
+</html>`;
+  }
+
+  function _exportScorePdf(opts, modalEls) {
+    let html;
+    try {
+      html = _buildScoreHtml(opts);
+    } catch (e) {
+      _toast(_t('toast.export.failed', { err: e.message || 'render failed' }));
+      return;
+    }
+    if (modalEls && modalEls.backdrop && modalEls.backdrop.parentNode) {
+      modalEls.backdrop.parentNode.removeChild(modalEls.backdrop);
+    }
+    // Synchronous inside the click chain — mobile blocks async popups.
+    const w = window.open('', '_blank');
+    if (!w) {
+      _toast(_t('toast.export.popup_blocked'), 5000);
+      return;
+    }
+    w.document.open();
+    w.document.write(html);
+    w.document.close();
+  }
+
+  // -------------------------------------------------------------
   // MIDI export — chord-block per chord event, Format 0 SMF
   // -------------------------------------------------------------
   function _safeFilename(title) {
@@ -579,6 +749,32 @@ ${bodyHtml}
     modal.appendChild(pdfOpt.row);
     modal.appendChild(midiOpt.row);
 
+    // Sheet-music option — only when the player has notes to notate.
+    const score = opts.score;
+    const hasScore = !!(score && window.ScoreRender && window.ScoreRender.renderSheet
+      && ((score.rh && score.rh.length) || (score.lh && score.lh.length)));
+    let scoreOpt = null, jpBox = null;
+    if (hasScore) {
+      scoreOpt = _buildOptionRow('score', 'player.export.format_score', 'player.export.format_score_desc', false);
+      modal.appendChild(scoreOpt.row);
+      const jpWrap = document.createElement('label');
+      jpWrap.style.cssText = 'display:flex; align-items:center; gap:8px; margin:0 0 8px 34px; font-size:13px;';
+      jpBox = document.createElement('input');
+      jpBox.type = 'checkbox';
+      try { jpBox.checked = localStorage.getItem('livechord_export_score_jianpu') !== 'false'; } catch (_) { jpBox.checked = true; }
+      const jpSpan = document.createElement('span');
+      jpSpan.textContent = _t('player.export.score_jianpu', { tonic: score.jianpuTonicName || 'C' });
+      jpWrap.appendChild(jpBox);
+      jpWrap.appendChild(jpSpan);
+      modal.appendChild(jpWrap);
+      const syncJp = () => {
+        jpBox.disabled = !scoreOpt.radio.checked;
+        jpWrap.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
+      };
+      [pdfOpt.radio, midiOpt.radio, scoreOpt.radio].forEach(r => r.addEventListener('change', syncJp));
+      syncJp();
+    }
+
     // Transpose checkbox — only visible when transpose ≠ 0 or capo ≠ 0.
     const transpose = opts.transpose || 0;
     const capo = opts.capo || 0;
@@ -624,7 +820,8 @@ ${bodyHtml}
     cancelBtn.addEventListener('click', close);
 
     dlBtn.addEventListener('click', () => {
-      const format = pdfOpt.radio.checked ? 'pdf' : (midiOpt.radio.checked ? 'midi' : 'pdf');
+      const format = (scoreOpt && scoreOpt.radio.checked) ? 'score'
+        : (pdfOpt.radio.checked ? 'pdf' : (midiOpt.radio.checked ? 'midi' : 'pdf'));
       const useCurrentKey = useCurrentBox ? useCurrentBox.checked : true;
       const callOpts = {
         chordData: opts.chordData,
@@ -635,7 +832,10 @@ ${bodyHtml}
         useCurrentKey,
       };
       const modalEls = { backdrop, dlBtn };
-      if (format === 'pdf') {
+      if (format === 'score') {
+        try { localStorage.setItem('livechord_export_score_jianpu', jpBox.checked ? 'true' : 'false'); } catch (_) {}
+        _exportScorePdf({ chordData: opts.chordData, score, title: opts.title, withJianpu: jpBox.checked }, modalEls);
+      } else if (format === 'pdf') {
         _exportPdf(callOpts, modalEls);
       } else {
         _exportMidi(callOpts, modalEls).catch(e => {

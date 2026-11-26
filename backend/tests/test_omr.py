@@ -187,6 +187,22 @@ class TestScoreParser(_TmpDir):
                 lengths[msg.note] = tick - on[msg.note]
         self.assertEqual(lengths[74], 3 * 480)  # D5 tied: 3 quarters
 
+    def test_midi_export_pickup_keeps_bar_lines_on_real_bars(self):
+        # Why: the MIDI ingest takes downbeats from the MIDI meter. A single
+        # 4/4 at tick 0 put every bar line of a pickup score half a bar off
+        # (bar lines, per-bar chords and the score export all followed it).
+        import pretty_midi
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from midi_ingest import _grid
+        s = score_parser.parse_musicxml(self.write("p.xml", PICKUP_XML))
+        out = score_parser.to_midi(s, self.tmp / "p.mid")
+        pm = pretty_midi.PrettyMIDI(str(out))
+        q = 60.0 / s["bpm"]
+        downs = [round(d / q, 3) for d in pm.get_downbeats()]
+        self.assertEqual(downs[:2], [0.0, 1.0])  # pickup = 1 quarter, bar 1 on beat 1
+        _, _, _, ts, _ = _grid(pm, s["duration"])
+        self.assertEqual(ts, "4/4")  # the pickup's 1/4 is not the song meter
+
 
 class TestOmrProcessor(_TmpDir):
     def test_pdf_renders_one_png_per_page(self):

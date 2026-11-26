@@ -1506,5 +1506,10 @@
   "player.sync.tap_to_start": "點一下開始跟隨播放",
   "toast.sync.leader": "主控：此裝置靜音，設為「喇叭」的裝置會跟著出聲",
   "toast.sync.follower": "喇叭：此裝置會跟著主控播放",
-  "toast.sync.off": "已關閉同步"
+  "toast.sync.off": "已關閉同步",
+  "player.export.format_score": "五線譜 PDF（大譜表）",
+  "player.export.format_score_desc": "樂譜層上的音符 — 右手＋左手、和弦名稱、小節號",
+  "player.export.score_jianpu": "在音符上標示簡譜數字（1 = {tonic}）",
+  "player.export.score_jianpu_meta": "簡譜 1 = {tonic}",
+  "player.export.score_no_notes": "沒有可以記譜的音符"
 }

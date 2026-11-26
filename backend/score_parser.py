@@ -458,11 +458,28 @@ def to_midi(score: dict, out_path: Union[str, Path], ticks_per_beat: int = 480) 
     abs_meta = []
     for q, bpm in score.get("_raw_tempos") or [(0.0, score.get("bpm") or DEFAULT_BPM)]:
         abs_meta.append((round(q * ticks_per_beat), mido.MetaMessage("set_tempo", tempo=mido.bpm2tempo(bpm))))
-    for ts in score.get("time_signatures", []):
-        m = score["measures"][ts["measure"]] if ts["measure"] < len(score["measures"]) else None
-        num, den = (int(x) for x in ts["time_signature"].split("/"))
-        tick = round((m["quarter_start"] if m else 0.0) * ticks_per_beat)
-        abs_meta.append((tick, mido.MetaMessage("time_signature", numerator=num, denominator=den)))
+    # One time-signature event per meter change, plus one for every measure
+    # whose length doesn't match its meter (a pickup is written as e.g. 2/4
+    # then back to 4/4). Without this a pickup score's MIDI downbeats run half
+    # a bar off for the whole piece — bar lines and per-bar chords included.
+    measures = score.get("measures") or []
+    prev = None
+    for m in measures:
+        num, den = (int(x) for x in (m.get("time_signature") or "4/4").split("/"))
+        written_q = num * 4.0 / den
+        actual = (num, den)
+        if abs(m["quarter_length"] - written_q) > 1e-6:
+            n = m["quarter_length"] * den / 4.0
+            if n >= 1 and abs(n - round(n)) < 1e-6:
+                actual = (int(round(n)), den)
+        if actual != prev:
+            tick = round(m["quarter_start"] * ticks_per_beat)
+            abs_meta.append((tick, mido.MetaMessage("time_signature", numerator=actual[0], denominator=actual[1])))
+            prev = actual
+    if not measures:
+        for ts in score.get("time_signatures", []):
+            num, den = (int(x) for x in ts["time_signature"].split("/"))
+            abs_meta.append((0, mido.MetaMessage("time_signature", numerator=num, denominator=den)))
     _append_abs(meta, abs_meta)
 
     for hand, channel, name in (("rh", 0, "Right hand"), ("lh", 1, "Left hand")):

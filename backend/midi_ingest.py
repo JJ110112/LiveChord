@@ -97,10 +97,17 @@ def _grid(midi, duration: float) -> Tuple[List[float], List[float], float, str, 
     beats = [b for b in beats if b <= duration + 1e-3]
     downbeats = [d for d in downbeats if d <= duration + 1e-3]
 
+    # The meter that covers the most time, not the first one: a pickup is
+    # written as its own short meter (2/4 before a 4/4 piece).
     ts = "4/4"
-    if midi.time_signature_changes:
-        first = midi.time_signature_changes[0]
-        ts = f"{first.numerator}/{first.denominator}"
+    tsc = sorted(midi.time_signature_changes, key=lambda t: t.time)
+    if tsc:
+        span: dict = {}
+        for i, t in enumerate(tsc):
+            end = tsc[i + 1].time if i + 1 < len(tsc) else max(duration, t.time)
+            k = f"{t.numerator}/{t.denominator}"
+            span[k] = span.get(k, 0.0) + max(0.0, end - t.time)
+        ts = max(span, key=span.get) if any(span.values()) else f"{tsc[0].numerator}/{tsc[0].denominator}"
 
     if len(downbeats) < 2 and len(beats) >= 2:
         try:
@@ -288,17 +295,31 @@ def split_hands(midi) -> Tuple[List[tuple], List[tuple]]:
     Piano-family tracks are preferred. Two or more tracks → lowest mean pitch
     is LH, highest is RH (extra tracks join by mean pitch). One track → split at
     middle C.
+
+    Tracks named "Right hand" / "Left hand" (score_parser.to_midi, i.e. sheet
+    music via OMR, and most notation exports) are taken at their word, even
+    when one hand is nearly empty: a melody-only score whose bass staff is
+    rests used to fall through to the single-track median split and send the
+    lower half of the melody to the left hand.
     """
+    def conv(inst):
+        return [(float(n.start), float(n.end), int(n.pitch), int(n.velocity))
+                for n in inst.notes if n.end > n.start]
+
+    named = {"right hand": [], "left hand": []}
+    for inst in midi.instruments:
+        name = (inst.name or "").strip().lower()
+        if not inst.is_drum and name in named:
+            named[name].extend(conv(inst))
+    if named["right hand"]:
+        return sorted(named["left hand"]), sorted(named["right hand"])
+
     pool = [i for i in midi.instruments if not i.is_drum and len(i.notes) >= 4]
     piano = [i for i in pool if 0 <= i.program <= 7]
     if piano:
         pool = piano
     if not pool:
         return [], []
-
-    def conv(inst):
-        return [(float(n.start), float(n.end), int(n.pitch), int(n.velocity))
-                for n in inst.notes if n.end > n.start]
 
     if len(pool) == 1:
         notes = conv(pool[0])

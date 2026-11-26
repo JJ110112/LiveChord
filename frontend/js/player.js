@@ -7370,6 +7370,15 @@
         transpose,
         capo,
         title: (chordData && chordData.title) || (songTitle ? songTitle.textContent : ""),
+        // 五線譜 PDF: the notes the score layer shows (RH follows the 伴/旋/全
+        // picker), at original pitch like the score layer. Jianpu digits use
+        // the player's 簡譜 mode: fixed C, or 首調 from the song key.
+        score: (() => {
+          const { rh, lh } = _gatherScoreNotes();
+          const tonic = _jianpuMovable ? _jianpuTonic(chordData.key) : 0;
+          const names = ["C", "D♭", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+          return { rh, lh, jianpuTonic: tonic, jianpuTonicName: names[tonic] };
+        })(),
       });
     });
   }

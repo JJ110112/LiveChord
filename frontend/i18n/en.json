@@ -1506,5 +1506,10 @@
   "player.sync.tap_to_start": "Tap to start playing along",
   "toast.sync.leader": "Controller: this device is muted; a device set to Speaker plays the sound",
   "toast.sync.follower": "Speaker: this device follows the Controller",
-  "toast.sync.off": "Sync off"
+  "toast.sync.off": "Sync off",
+  "player.export.format_score": "Sheet music PDF (grand staff)",
+  "player.export.format_score_desc": "The notes on the score layer — right + left hand, chord symbols, bar numbers",
+  "player.export.score_jianpu": "Write jianpu numbers on the noteheads (1 = {tonic})",
+  "player.export.score_jianpu_meta": "Jianpu 1 = {tonic}",
+  "player.export.score_no_notes": "No notes to notate"
 }
