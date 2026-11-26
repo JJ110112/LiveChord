@@ -10,10 +10,14 @@ thread pool. File I/O in async handlers blocks the event loop.
 
 import json
 import os
+import threading
 from pathlib import Path
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field
+
+from personal_mode import require_personal_mode
 
 router = APIRouter(prefix="/api", tags=["jam-tracks"])
 
@@ -23,6 +27,13 @@ JAM_TRACKS_FILE = DATA_DIR / "jam_tracks.json"
 # Library-wide styles (Christmas supplement + 器樂 buckets) built offline by
 # build_jam_library_styles.py; merged in here. Missing file → base styles only.
 LIBRARY_STYLES_FILE = DATA_DIR / "jam_library_styles.json"
+
+# User edits on top of the two generated files above (which are rebuilt and
+# would lose hand edits): {"added": {style: [track]}, "removed": {style: [path]}}.
+# Added tracks join a style (or create one); removed paths are hidden from
+# that style whichever file they came from. Audio files are never touched.
+JAM_USER_FILE = DATA_DIR / "jam_user.json"
+_user_lock = threading.Lock()
 
 _cache: dict = {"mtime": 0, "data": None}
 _lib_styles_cache: dict = {"mtime": 0, "data": {}}
@@ -59,19 +70,45 @@ def _load_library_styles() -> dict:
     return _lib_styles_cache["data"]
 
 
-def jam_style_tracks(style: Optional[str]) -> list:
-    """Tracks for one Jam style: the curated jam_tracks.json sample first,
-    then library-wide additions for the same style name (deduped by path).
-    No style → the curated sample only."""
-    tracks = _load_jam_tracks().get("tracks", [])
-    if not style:
-        return tracks
-    base = [t for t in tracks if t.get("style") == style]
+def _load_user() -> dict:
+    try:
+        data = json.loads(JAM_USER_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    added = data.get("added") if isinstance(data.get("added"), dict) else {}
+    removed = data.get("removed") if isinstance(data.get("removed"), dict) else {}
+    return {"added": added, "removed": removed}
+
+
+def _save_user(data: dict) -> None:
+    tmp = JAM_USER_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, JAM_USER_FILE)
+
+
+def _generated_style_tracks(style: str) -> list:
+    """Curated sample first, then library-wide additions (deduped by path)."""
+    base = [t for t in _load_jam_tracks().get("tracks", []) if t.get("style") == style]
     extra = _load_library_styles().get(style) or []
-    if not extra:
-        return base
     seen = {t.get("path") for t in base}
     return base + [t for t in extra if t.get("path") not in seen]
+
+
+def jam_style_tracks(style: Optional[str]) -> list:
+    """Tracks for one Jam style: the curated jam_tracks.json sample first,
+    then library-wide additions, then folders the user added — minus the
+    songs the user removed from this style. No style → the curated sample."""
+    if not style:
+        return _load_jam_tracks().get("tracks", [])
+    user = _load_user()
+    tracks = _generated_style_tracks(style)
+    seen = {t.get("path") for t in tracks}
+    for t in user["added"].get(style) or []:
+        if t.get("path") not in seen:
+            tracks.append(t)
+            seen.add(t.get("path"))
+    hidden = set(user["removed"].get(style) or [])
+    return [t for t in tracks if t.get("path") not in hidden] if hidden else tracks
 
 
 @router.get("/jam_tracks/styles")
@@ -86,10 +123,17 @@ def jam_tracks_styles():
     curated = [{"name": name, "count": len(jam_style_tracks(name))} for name in by_style]
     curated.sort(key=lambda s: -s["count"])
     library_only = [
-        {"name": name, "count": len(rows)}
+        {"name": name, "count": len(jam_style_tracks(name))}
         for name, rows in lib_styles.items()
         if name not in by_style and rows
     ]
+    known = set(by_style) | {s["name"] for s in library_only}
+    user_only = [
+        {"name": name, "count": len(jam_style_tracks(name))}
+        for name in _load_user()["added"]
+        if name not in known
+    ]
+    library_only = [s for s in library_only + user_only if s["count"]]
     return {
         "total": data.get("total", 0),
         "target": data.get("target", 0),
@@ -150,3 +194,76 @@ def jam_tracks_groove(
             "patterns_4": gd.top_patterns(4, top_k, style=style),
             "patterns_8": gd.top_patterns(8, top_k, style=style),
         }
+
+
+# ---------------------------------------------------------------------------
+# User edits: add a library folder to a style / hide one song from a style.
+# ---------------------------------------------------------------------------
+class JamAddFolderIn(BaseModel):
+    folder: str = Field(..., max_length=1024)
+    style: str = Field(..., min_length=1, max_length=40)
+
+
+class JamRemoveIn(BaseModel):
+    style: str = Field(..., min_length=1, max_length=40)
+    path: str = Field(..., min_length=1, max_length=1024)
+
+
+_ADD_LIMIT = 5000
+
+
+@router.post("/jam_tracks/add_folder", dependencies=[Depends(require_personal_mode)])
+def jam_add_folder(body: JamAddFolderIn):
+    """Add every audio file under a library folder to a Jam style (created if
+    new). A song the user had removed from that style comes back."""
+    from music_api import _tracks_for_source
+
+    style = body.style.strip()
+    if not style:
+        raise HTTPException(status_code=400, detail="style is empty")
+    _, tracks = _tracks_for_source("folder", body.folder.strip().strip("/"), "", "")
+    tracks = [t for t in tracks if t.get("path")]
+    if not tracks:
+        raise HTTPException(status_code=404, detail="這個資料夾沒有可播放的歌曲")
+    if len(tracks) > _ADD_LIMIT:
+        raise HTTPException(status_code=400, detail=f"資料夾內歌曲太多（{len(tracks)} 首，上限 {_ADD_LIMIT}）")
+    with _user_lock:
+        user = _load_user()
+        have = {t.get("path") for t in _generated_style_tracks(style)}
+        rows = user["added"].setdefault(style, [])
+        have |= {t.get("path") for t in rows}
+        new = [
+            {"path": t["path"], "title": t.get("title") or "", "artist": t.get("artist") or "",
+             "style": style, "source": "user"}
+            for t in tracks if t["path"] not in have
+        ]
+        rows.extend(new)
+        folder_paths = {t["path"] for t in tracks}
+        restored = 0
+        if user["removed"].get(style):
+            before = len(user["removed"][style])
+            user["removed"][style] = [p for p in user["removed"][style] if p not in folder_paths]
+            restored = before - len(user["removed"][style])
+        _save_user(user)
+    return {"ok": True, "style": style, "added": len(new), "restored": restored,
+            "already": len(tracks) - len(new) - restored, "count": len(jam_style_tracks(style))}
+
+
+@router.post("/jam_tracks/remove", dependencies=[Depends(require_personal_mode)])
+def jam_remove_track(body: JamRemoveIn):
+    """Hide one song from a Jam style. The audio file is not touched."""
+    style, path = body.style.strip(), body.path.strip()
+    with _user_lock:
+        user = _load_user()
+        rows = user["added"].get(style) or []
+        kept = [t for t in rows if t.get("path") != path]
+        if len(kept) != len(rows):
+            user["added"][style] = kept
+            if not kept:
+                del user["added"][style]
+        if any(t.get("path") == path for t in _generated_style_tracks(style)):
+            hidden = user["removed"].setdefault(style, [])
+            if path not in hidden:
+                hidden.append(path)
+        _save_user(user)
+    return {"ok": True, "style": style, "count": len(jam_style_tracks(style))}

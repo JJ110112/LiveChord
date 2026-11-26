@@ -1516,5 +1516,16 @@
   "player.export.score_jianpu_size_small": "小",
   "player.export.score_jianpu_size_medium": "中",
   "player.export.score_jianpu_size_large": "大",
-  "player.export.score_jianpu_size_xlarge": "特大"
+  "player.export.score_jianpu_size_xlarge": "特大",
+  "home.jam.add_btn": "＋ Jam",
+  "home.jam.add_title": "把這個資料夾加入 Jam music",
+  "home.jam.add_head": "加入 Jam music：{folder}",
+  "home.jam.add_new": "＋ 新風格…",
+  "home.jam.add_new_prompt": "新 Jam 風格名稱",
+  "home.jam.remove_title": "從這個風格移除（不刪除音檔）",
+  "home.jam.remove_confirm": "從「{style}」移除〈{title}〉？\n音檔不會被刪除。",
+  "toast.jam.adding": "加入中…",
+  "toast.jam.added": "已加入 {n} 首到「{style}」（{already} 首原本就在）",
+  "toast.jam.removed": "已移除〈{title}〉",
+  "toast.jam.failed": "Jam music 失敗：{err}"
 }

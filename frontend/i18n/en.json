@@ -1516,5 +1516,16 @@
   "player.export.score_jianpu_size_small": "Small",
   "player.export.score_jianpu_size_medium": "Medium",
   "player.export.score_jianpu_size_large": "Large",
-  "player.export.score_jianpu_size_xlarge": "Extra large"
+  "player.export.score_jianpu_size_xlarge": "Extra large",
+  "home.jam.add_btn": "＋ Jam",
+  "home.jam.add_title": "Add this folder to Jam music",
+  "home.jam.add_head": "Add to Jam music: {folder}",
+  "home.jam.add_new": "＋ New style…",
+  "home.jam.add_new_prompt": "New Jam style name",
+  "home.jam.remove_title": "Remove from this style (audio file is kept)",
+  "home.jam.remove_confirm": "Remove \"{title}\" from \"{style}\"?\nThe audio file is not deleted.",
+  "toast.jam.adding": "Adding…",
+  "toast.jam.added": "Added {n} songs to \"{style}\" ({already} were already there)",
+  "toast.jam.removed": "Removed \"{title}\"",
+  "toast.jam.failed": "Jam music failed: {err}"
 }

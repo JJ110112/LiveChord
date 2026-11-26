@@ -8,6 +8,7 @@
   const listEl = document.getElementById("jamTracksList");
   const playSeq = document.getElementById("jamPlaySeq");
   const playShuffle = document.getElementById("jamPlayShuffle");
+  const addFolderBtn = document.getElementById("btnFolderAddJam");
   if (!section || !styleSelect || !listEl) return;
 
   const LS_KEY = "livechord_jam_style";
@@ -19,6 +20,7 @@
   let currentSeed = "";
   let currentMode = "shuffle";
   let currentTracks = [];
+  let styleList = [];
 
   function _t(k, v) {
     return (window.LiveChordI18n && window.LiveChordI18n.t)
@@ -81,7 +83,9 @@
       const title = t.title || t.path.split("/").pop().replace(/\.flac$/i, "");
       const artist = t.artist || "";
       html += `
-        <div class="grid-item jam-track-item" data-path="${escapeHtml(t.path)}" title="${escapeHtml(t.style)} · score ${t.score}">
+        <div class="grid-item jam-track-item" data-path="${escapeHtml(t.path)}" title="${escapeHtml(t.style || "")}${t.score != null ? ` · score ${t.score}` : ""}">
+          <button type="button" class="jam-remove-btn" data-path="${escapeHtml(t.path)}"
+                  title="${escapeHtml(_t("home.jam.remove_title"))}" aria-label="${escapeHtml(_t("home.jam.remove_title"))}">×</button>
           <img class="cover" src="${coverUrl}" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'" alt="">
           <div class="cover-placeholder" style="display:none">&#x1F3B5;</div>
           <div class="info">
@@ -91,6 +95,13 @@
         </div>`;
     }
     listEl.innerHTML = html;
+    listEl.querySelectorAll(".jam-remove-btn").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        removeTrack(btn.dataset.path, btn.closest(".jam-track-item"));
+      });
+    });
     listEl.querySelectorAll(".jam-track-item").forEach((el) => {
       el.addEventListener("click", () => {
         const style = styleSelect.value || "";
@@ -122,6 +133,101 @@
     }
   }
 
+  // POST that surfaces the backend's HTTPException detail (API.post only
+  // reports the status line).
+  async function _post(url, body) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `${res.status} ${res.statusText}`);
+    return data;
+  }
+
+  function renderStyles(keep) {
+    styleSelect.innerHTML = styleList
+      .map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${s.count})</option>`)
+      .join("");
+    if (keep && styleList.some((s) => s.name === keep)) styleSelect.value = keep;
+  }
+
+  async function reloadStyles() {
+    const data = await API.jamTracksStyles();
+    styleList = data.styles || [];
+    renderStyles(styleSelect.value);
+  }
+
+  // × on a song card: hide it from this style (the audio file stays).
+  async function removeTrack(path, el) {
+    const style = styleSelect.value || "";
+    const t = currentTracks.find((x) => x.path === path);
+    const name = (t && t.title) || path.split("/").pop();
+    if (!style || !confirm(_t("home.jam.remove_confirm", { title: name, style }))) return;
+    try {
+      const res = await _post("/api/jam_tracks/remove", { style, path });
+      currentTracks = currentTracks.filter((x) => x.path !== path);
+      if (el) el.remove();
+      if (!currentTracks.length) renderTracks([]);
+      countEl.textContent = _t("home.jam.count", { n: res.count });
+      await reloadStyles();
+      showToast(_t("toast.jam.removed", { title: name }), 2000);
+    } catch (err) {
+      showToast(_t("toast.jam.failed", { err: err.message }), 3500);
+    }
+  }
+
+  // ＋ Jam next to the library folder ▶/🔀: pick a style (or a new one).
+  let menuEl = null;
+  function closeAddMenu() {
+    if (menuEl) { menuEl.remove(); menuEl = null; }
+    document.removeEventListener("click", _outsideClose, true);
+  }
+  function _outsideClose(e) {
+    if (menuEl && !menuEl.contains(e.target) && e.target !== addFolderBtn) closeAddMenu();
+  }
+  function openAddMenu() {
+    if (menuEl) { closeAddMenu(); return; }
+    const folder = (addFolderBtn && addFolderBtn.dataset.path) || "";
+    menuEl = document.createElement("div");
+    menuEl.className = "jam-add-menu";
+    menuEl.setAttribute("role", "menu");
+    menuEl.innerHTML =
+      `<div class="jam-add-head">${escapeHtml(_t("home.jam.add_head", { folder: folder || _t("home.queue.all_music") }))}</div>` +
+      styleList.map((s) => `<button type="button" role="menuitem" data-style="${escapeHtml(s.name)}">${escapeHtml(s.name)} <small>(${s.count})</small></button>`).join("") +
+      `<button type="button" role="menuitem" class="jam-add-new" data-new="1">${escapeHtml(_t("home.jam.add_new"))}</button>`;
+    document.body.appendChild(menuEl);
+    const r = addFolderBtn.getBoundingClientRect();
+    const w = menuEl.offsetWidth;
+    menuEl.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
+    menuEl.style.top = `${r.bottom + window.scrollY + 6}px`;
+    menuEl.addEventListener("click", async (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      let style = b.dataset.style;
+      if (b.dataset.new) {
+        style = (prompt(_t("home.jam.add_new_prompt")) || "").trim();
+        if (!style) return;
+      }
+      closeAddMenu();
+      await addFolder(folder, style);
+    });
+    setTimeout(() => document.addEventListener("click", _outsideClose, true), 0);
+  }
+
+  async function addFolder(folder, style) {
+    showToast(_t("toast.jam.adding"), 1500);
+    try {
+      const res = await _post("/api/jam_tracks/add_folder", { folder, style });
+      await reloadStyles();
+      if (styleSelect.value === style) await loadStyleTracks(style, { fresh: true });
+      showToast(_t("toast.jam.added", { n: res.added + res.restored, style, already: res.already }), 3000);
+    } catch (err) {
+      showToast(_t("toast.jam.failed", { err: err.message }), 3500);
+    }
+  }
+
   async function init() {
     try {
       const cfg = await fetch("/api/config/public").then((r) => r.json()).catch(() => ({}));
@@ -132,9 +238,12 @@
       if (!styles.length) return;
 
       section.style.display = "";
-      styleSelect.innerHTML = styles
-        .map((s) => `<option value="${escapeHtml(s.name)}">${escapeHtml(s.name)} (${s.count})</option>`)
-        .join("");
+      styleList = styles;
+      renderStyles();
+      if (addFolderBtn) {
+        addFolderBtn.style.display = "";
+        addFolderBtn.addEventListener("click", (e) => { e.preventDefault(); openAddMenu(); });
+      }
 
       const now = new Date();
       const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;

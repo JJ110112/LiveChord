@@ -40,7 +40,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>(function(){try{var t=localStorage.getItem('livechord_theme');if(/^(light|forest|sakura|sunny|sky)$/.test(t))document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/home.css?v=80">
+  <link rel="stylesheet" href="/css/home.css?v=81">
 
   <link rel="stylesheet" href="/css/help.css?v=10">
   <link rel="stylesheet" href="/css/tutorial.css?v=1">
@@ -51,7 +51,7 @@
   <script src="/js/auth.js?v=7"></script>
   <!-- Phase C: i18n. Loads translation dict (en default, zh-TW available),
        patches [data-i18n] / [data-i18n-attr] nodes on DOMContentLoaded. -->
-  <script src="/js/i18n.js?v=78"></script>
+  <script src="/js/i18n.js?v=79"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -717,6 +717,10 @@
         <button id="btnPlayFolderShuffle" class="queue-btn" type="button"
                 data-i18n-attr="title=home.queue.shuffle_folder_title,aria-label=home.queue.shuffle_folder_title"
                 title="Shuffle folder" aria-label="Shuffle folder">&#128256;</button>
+        <button id="btnFolderAddJam" class="queue-btn queue-btn-text" type="button" style="display:none"
+                data-i18n="home.jam.add_btn"
+                data-i18n-attr="title=home.jam.add_title,aria-label=home.jam.add_title"
+                title="Add to Jam music" aria-label="Add to Jam music">＋ Jam</button>
       </div>
     </div>
     <div id="browseGrid" class="library-grid" style="margin-top: 16px;"></div>
@@ -961,7 +965,7 @@ if (matchMedia("(display-mode: standalone)").matches && _btnInstall) {
     <script src="/js/progression-library.js?v=51"></script>
   <script src="/js/scale-lab.js?v=5"></script>
   <script src="/js/trends-explorer.js?v=3"></script>
-<script src="/js/app.js?v=137"></script>
-<script src="/js/jam-tracks.js?v=4"></script>
+<script src="/js/app.js?v=138"></script>
+<script src="/js/jam-tracks.js?v=5"></script>
 </body>
 </html>

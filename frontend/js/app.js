@@ -1797,6 +1797,9 @@
       shuffle.dataset.path = queuePath;
       shuffle.dataset.label = label;
     }
+    // ＋ Jam (jam-tracks.js binds the click and shows it in personal mode).
+    const addJam = $("#btnFolderAddJam");
+    if (addJam) addJam.dataset.path = queuePath;
     if (controls.dataset.queueBound === "1") return;
     controls.dataset.queueBound = "1";
     if (seq) seq.addEventListener("click", (e) => {

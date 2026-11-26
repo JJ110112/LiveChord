@@ -46,6 +46,7 @@ TIERS = {
         "recent.json",
         "favorites.json",
         "jam_tracks.json",
+        "jam_user.json",
         "custom_progressions.json",
         "learn_progress.json",
         "song_notes.json",
