@@ -421,7 +421,7 @@ ${bodyHtml}
   // (digits need room between noteheads), at least 120 px, max 4 bars a line.
   // ScoreRender gives every bar in a line the same width, so the line's
   // budget is spent by its busiest bar times the bar count.
-  function _scoreSystems(bars, rh, lh, width) {
+  function _scoreSystems(bars, rh, lh, width, perOnset) {
     const onsets = (evs, b) => new Set(evs
       .filter(e => _noteTime(e) >= b.start - 0.02 && _noteTime(e) < b.end - 0.02)
       .map(e => Math.round(_noteTime(e) * 50))).size;
@@ -429,7 +429,7 @@ ${bodyHtml}
     const systems = [];
     let cur = [], widest = 0;
     for (const b of bars) {
-      const need = Math.max(120, 24 * Math.max(onsets(rh, b), onsets(lh, b)));
+      const need = Math.max(120, (perOnset || 24) * Math.max(onsets(rh, b), onsets(lh, b)));
       const w = Math.max(widest, need);
       if (cur.length && (w * (cur.length + 1) > budget || cur.length >= 4)) {
         systems.push(cur); cur = []; widest = 0;
@@ -442,6 +442,7 @@ ${bodyHtml}
 
   function _buildScoreHtml(opts) {
     const { chordData, score, title, withJianpu } = opts;
+    const jpSize = withJianpu ? (+opts.jianpuSize || 15) : 0;
     const W = 760, H = 280;
     const rh = score.rh || [], lh = score.lh || [];
     const bars = _scoreBars(chordData, rh.concat(lh));
@@ -449,11 +450,13 @@ ${bodyHtml}
     const tonic = score.jianpuTonic || 0;
     const key = String(chordData.key || 'C').replace(/m$/, '');
     const systems = window.ScoreRender.renderSheet({
-      systems: _scoreSystems(bars, rh, lh, W),
+      // Bigger digits need more room between noteheads.
+      systems: _scoreSystems(bars, rh, lh, W, Math.max(24, jpSize * 1.9)),
       rhNotes: rh, lhNotes: lh,
       timeSig: chordData.time_signature || '4/4', key, bpm: +chordData.bpm || 120,
       width: W, height: H,
       jianpu: withJianpu ? (midi) => _JP_LABELS[((midi - tonic) % 12 + 12) % 12] : null,
+      jianpuSize: jpSize,
       chords: (chordData.chords || []).map(c => ({ time: +c.time, text: c.chord || '' }))
         .filter(c => c.text && c.text !== 'N'),
     });
@@ -753,25 +756,43 @@ ${body}
     const score = opts.score;
     const hasScore = !!(score && window.ScoreRender && window.ScoreRender.renderSheet
       && ((score.rh && score.rh.length) || (score.lh && score.lh.length)));
-    let scoreOpt = null, jpBox = null;
+    let scoreOpt = null, jpBox = null, jpSize = null;
     if (hasScore) {
       scoreOpt = _buildOptionRow('score', 'player.export.format_score', 'player.export.format_score_desc', false);
       modal.appendChild(scoreOpt.row);
-      const jpWrap = document.createElement('label');
+      const jpWrap = document.createElement('div');
       jpWrap.style.cssText = 'display:flex; align-items:center; gap:8px; margin:0 0 8px 34px; font-size:13px;';
+      const jpLabel = document.createElement('label');
+      jpLabel.style.cssText = 'display:flex; align-items:center; gap:8px; cursor:pointer;';
       jpBox = document.createElement('input');
       jpBox.type = 'checkbox';
       try { jpBox.checked = localStorage.getItem('livechord_export_score_jianpu') !== 'false'; } catch (_) { jpBox.checked = true; }
       const jpSpan = document.createElement('span');
       jpSpan.textContent = _t('player.export.score_jianpu', { tonic: score.jianpuTonicName || 'C' });
-      jpWrap.appendChild(jpBox);
-      jpWrap.appendChild(jpSpan);
+      jpLabel.appendChild(jpBox);
+      jpLabel.appendChild(jpSpan);
+      jpWrap.appendChild(jpLabel);
+      // Digit size: 小 / 中 / 大 / 特大 (px in the 760-px-wide sheet).
+      jpSize = document.createElement('select');
+      jpSize.style.cssText = 'margin-left:auto; font-size:13px; padding:2px 4px; color:inherit; background:var(--lc-popup-bg, transparent); border:1px solid currentColor; border-radius:4px;';
+      jpSize.setAttribute('aria-label', _t('player.export.score_jianpu_size'));
+      let savedSize = '15';
+      try { savedSize = localStorage.getItem('livechord_export_score_jianpu_size') || '15'; } catch (_) {}
+      [['12', 'small'], ['15', 'medium'], ['19', 'large'], ['24', 'xlarge']].forEach(([px, k]) => {
+        const o = document.createElement('option');
+        o.value = px;
+        o.textContent = _t('player.export.score_jianpu_size_' + k);
+        if (px === savedSize) o.selected = true;
+        jpSize.appendChild(o);
+      });
+      jpWrap.appendChild(jpSize);
       modal.appendChild(jpWrap);
       const syncJp = () => {
         jpBox.disabled = !scoreOpt.radio.checked;
+        jpSize.disabled = !scoreOpt.radio.checked || !jpBox.checked;
         jpWrap.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
       };
-      [pdfOpt.radio, midiOpt.radio, scoreOpt.radio].forEach(r => r.addEventListener('change', syncJp));
+      [pdfOpt.radio, midiOpt.radio, scoreOpt.radio, jpBox].forEach(r => r.addEventListener('change', syncJp));
       syncJp();
     }
 
@@ -834,7 +855,9 @@ ${body}
       const modalEls = { backdrop, dlBtn };
       if (format === 'score') {
         try { localStorage.setItem('livechord_export_score_jianpu', jpBox.checked ? 'true' : 'false'); } catch (_) {}
-        _exportScorePdf({ chordData: opts.chordData, score, title: opts.title, withJianpu: jpBox.checked }, modalEls);
+        try { localStorage.setItem('livechord_export_score_jianpu_size', jpSize.value); } catch (_) {}
+        _exportScorePdf({ chordData: opts.chordData, score, title: opts.title,
+          withJianpu: jpBox.checked, jianpuSize: +jpSize.value }, modalEls);
       } else if (format === 'pdf') {
         _exportPdf(callOpts, modalEls);
       } else {

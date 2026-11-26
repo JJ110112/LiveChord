@@ -1511,5 +1511,10 @@
   "player.export.format_score_desc": "樂譜層上的音符 — 右手＋左手、和弦名稱、小節號",
   "player.export.score_jianpu": "在音符上標示簡譜數字（1 = {tonic}）",
   "player.export.score_jianpu_meta": "簡譜 1 = {tonic}",
-  "player.export.score_no_notes": "沒有可以記譜的音符"
+  "player.export.score_no_notes": "沒有可以記譜的音符",
+  "player.export.score_jianpu_size": "數字大小",
+  "player.export.score_jianpu_size_small": "小",
+  "player.export.score_jianpu_size_medium": "中",
+  "player.export.score_jianpu_size_large": "大",
+  "player.export.score_jianpu_size_xlarge": "特大"
 }

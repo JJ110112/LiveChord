@@ -1511,5 +1511,10 @@
   "player.export.format_score_desc": "The notes on the score layer — right + left hand, chord symbols, bar numbers",
   "player.export.score_jianpu": "Write jianpu numbers on the noteheads (1 = {tonic})",
   "player.export.score_jianpu_meta": "Jianpu 1 = {tonic}",
-  "player.export.score_no_notes": "No notes to notate"
+  "player.export.score_no_notes": "No notes to notate",
+  "player.export.score_jianpu_size": "Number size",
+  "player.export.score_jianpu_size_small": "Small",
+  "player.export.score_jianpu_size_medium": "Medium",
+  "player.export.score_jianpu_size_large": "Large",
+  "player.export.score_jianpu_size_xlarge": "Extra large"
 }

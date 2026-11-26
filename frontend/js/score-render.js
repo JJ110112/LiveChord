@@ -519,7 +519,7 @@
       const svg = this._context && this._context.svg;
       if (!svg) return;
       const NS = "http://www.w3.org/2000/svg";
-      const FONT = 12;
+      const FONT = Math.max(8, Math.min(28, Number(this._opts.jianpuSize) || 15));
       for (const sn of stavenotes || []) {
         const midis = sn._lcMidis;
         if (!midis || !midis.length) continue;
@@ -554,7 +554,7 @@
           t.setAttribute("font-weight", "700");
           t.setAttribute("fill", "#c62828");
           t.setAttribute("stroke", "#ffffff");
-          t.setAttribute("stroke-width", "3.5");
+          t.setAttribute("stroke-width", (FONT * 0.28).toFixed(1));
           t.setAttribute("stroke-linejoin", "round");
           t.setAttribute("paint-order", "stroke");
           t.textContent = label;
@@ -589,7 +589,7 @@
             timeRange: { start, end },
             barLines: bars.map(b => b.start),
             timeSig: opts.timeSig, key: opts.key, bpm: opts.bpm,
-            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, beams: true,
+            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, jianpuSize: opts.jianpuSize, beams: true,
           });
           const svgEl = host.querySelector("svg");
           if (!svgEl) continue;
