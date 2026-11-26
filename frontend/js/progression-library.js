@@ -371,8 +371,8 @@
         // ── Dorian (小調 ♯6，特色：IV 大和弦) ──
         { id: "dorian_i_iv",   name: "im–IV–im–IV  Dorian Vamp", desc: "Dorian 調式最核心的 i–IV 來回，So What / Scarborough Fair 底色。", chords: [[0,"m7"],[5,"maj"],[0,"m7"],[5,"maj"]] },
         { id: "dorian_full",   name: "im7–IV–♭VII–im7  Dorian 圓圈", desc: "加入 ♭VII 的完整 Dorian 迴轉，Funk / Soul 常見。", chords: [[0,"m7"],[5,"maj"],[10,"maj"],[0,"m7"]] },
-        // ── Phrygian (小調 ♭2，特色：♭II 大和弦) ──
-        { id: "phryg_classic",  name: "i–♭II–i  Phrygian 終止", desc: "Phrygian 最標誌性的 ♭II 和弦，佛朗明哥 / 金屬搖滾常用。", chords: [[0,"m"],[1,"maj"],[0,"m"]] },
+        // ── Phrygian (小調 #1，特色：♯I 大和弦) ──
+        { id: "phryg_classic",  name: "i–♯I–i  Phrygian 終止", desc: "Phrygian 最標誌性的 ♯I 和弦，佛朗明哥 / 金屬搖滾常用。", chords: [[0,"m"],[1,"maj"],[0,"m"]] },
         { id: "phryg_andal",   name: "i–♭VII–♭VI–♭II  安達魯西亞 Phrygian", desc: "下行低音線 i→♭VII→♭VI→♭II，最具異國感的終止。", chords: [[0,"m"],[10,"maj"],[8,"maj"],[1,"maj"]] },
       ],
     },
@@ -468,7 +468,7 @@
   const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   // 固定顯示拼法（utils.js NOTE_NAMES_DISPLAY）：和弦名稱不依調號升降。
   const DISPLAY_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-  const ROMAN_BASE = { 0: "I", 1: "♭II", 2: "II", 3: "♭III", 4: "III", 5: "IV", 6: "♭V", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII" };
+  const ROMAN_BASE = { 0: "I", 1: "♯I", 2: "II", 3: "♭III", 4: "III", 5: "IV", 6: "♯IV", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII" };
   // Fixed-do (固定調) solfège — C is always 1, matching the player's
   // _notesToJianpu (keySemi = 0). One spelling per pitch class.
   const JP_DISPLAY = ["1", "#1", "2", "b3", "3", "4", "#4", "5", "b6", "6", "b7", "7"];

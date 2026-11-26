@@ -17,8 +17,8 @@ try:
 except ImportError:  # pragma: no cover - flat import when run from backend/
     from preprocess import parse_chord_name
 
-_ROMAN = {0: "I", 1: "♭II", 2: "II", 3: "♭III", 4: "III", 5: "IV",
-          6: "♭V", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII"}
+_ROMAN = {0: "I", 1: "♯I", 2: "II", 3: "♭III", 4: "III", 5: "IV",
+          6: "♯IV", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII"}
 _NOTE_SEMI = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
 # Well-known progressions keyed by their degree "family" string (case = quality

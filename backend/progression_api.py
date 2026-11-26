@@ -37,8 +37,8 @@ _trends_cache_mtime = -1.0
 # Roman-numeral labels by relative degree (degree 0 = the start tonic).
 # Lowercased by the caller when the chord is minor-family.
 _ROMAN_BASE = {
-    0: "I", 1: "♭II", 2: "II", 3: "♭III", 4: "III", 5: "IV",
-    6: "♭V", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII",
+    0: "I", 1: "♯I", 2: "II", 3: "♭III", 4: "III", 5: "IV",
+    6: "♯IV", 7: "V", 8: "♭VI", 9: "VI", 10: "♭VII", 11: "VII",
 }
 
 

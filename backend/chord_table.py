@@ -268,6 +268,8 @@ QUALITY_NAMES = {
 # 自然大調各級和弦的半音數 → 羅馬數字
 _MAJOR_SCALE_SEMITONES = [0, 2, 4, 5, 7, 9, 11]
 _ROMAN_NUMERALS = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+# 半音 → (升降號, 級數索引)，非自然大調音級
+_CHROMATIC_ROMAN = {1: ('♯', 0), 3: ('♭', 2), 6: ('♯', 3), 8: ('♭', 5), 10: ('♭', 6)}
 
 
 def analyze_chord_in_key(key: str, chord_str: str) -> dict:
@@ -295,27 +297,10 @@ def analyze_chord_in_key(key: str, chord_str: str) -> dict:
         roman = _ROMAN_NUMERALS[degree_idx]
         prefix = ''
     else:
-        # Chromatic alteration — prefer ♭ (more common in music theory)
-        found = False
-        for i, s in enumerate(_MAJOR_SCALE_SEMITONES):
-            if (s - 1) % 12 == interval:
-                roman = _ROMAN_NUMERALS[i]
-                prefix = '♭'
-                degree_idx = i
-                found = True
-                break
-        if not found:
-            for i, s in enumerate(_MAJOR_SCALE_SEMITONES):
-                if (s + 1) % 12 == interval:
-                    roman = _ROMAN_NUMERALS[i]
-                    prefix = '♯'
-                    degree_idx = i
-                    found = True
-                    break
-        if not found:
-            roman = '?'
-            prefix = ''
-            degree_idx = 0
+        # Chromatic roots: fixed spelling matching the jianpu degrees
+        # (1 #1 2 b3 3 4 #4 5 b6 6 b7 7) → ♯I ♭III ♯IV ♭VI ♭VII.
+        prefix, degree_idx = _CHROMATIC_ROMAN[interval]
+        roman = _ROMAN_NUMERALS[degree_idx]
 
     # Minor chords use lowercase Roman
     is_minor = quality in ('m', 'min', 'm7', 'min7', 'm9', 'm11', 'm6', 'dim', 'dim7', 'm7b5',
