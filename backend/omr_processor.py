@@ -243,6 +243,7 @@ class OmrJob:
     pages: int = 0
     error: Optional[str] = None
     warnings: list = field(default_factory=list)
+    tempo_ocr: dict = field(default_factory=dict)   # {"bpm", "error"} from omr_tempo.py
     submitted_at: float = field(default_factory=time.time)
     started_at: float = 0.0
     completed_at: float = 0.0
@@ -345,7 +346,7 @@ def process_job(job: OmrJob):
         raise OmrError("OMR produced no MusicXML for any page; " + "; ".join(job.warnings))
 
     _set(job, status=RUNNING_PARSE)
-    score = parse_musicxml(xmls)
+    score = parse_musicxml(xmls, fallback_bpm=detect_page_tempo(pages[0], job))
     to_midi(score, d / "score.mid")
     score = public_view(score)
     _set(job, title=derive_title(job.filenames, score.get("title", "")))
@@ -356,10 +357,41 @@ def process_job(job: OmrJob):
         "job": {"job_id": job.job_id, "engine": job.engine, "filenames": job.filenames,
                 "title": job.title, "pages": len(pages), "pages_recognized": len(xmls),
                 "midi_job_id": job.midi_job_id, "midi_error": job.midi_error,
-                "warnings": list(job.warnings), "completed_at": time.time()},
+                "warnings": list(job.warnings), "tempo_ocr": job.tempo_ocr,
+                "completed_at": time.time()},
         "musicxml_files": [p.name for p in xmls],
         "score": score,
     })
+
+
+TEMPO_OCR_TIMEOUT_S = 180
+
+
+def detect_page_tempo(image: Path, job: Optional[OmrJob] = None) -> Optional[float]:
+    """Metronome mark on page 1 via omr_tempo.py in a subprocess (OCR is an
+    ONNX/CPU workload — kept off the server GIL). None when there is no mark
+    or OCR is unavailable; the parser then falls back to 120 and score.json
+    says tempo_source="default" (not job.warnings — the upload UI counts
+    those as skipped pages)."""
+    script = Path(__file__).resolve().parent / "omr_tempo.py"
+    try:
+        proc = subprocess.run([sys.executable, str(script), str(image)],
+                              capture_output=True, timeout=TEMPO_OCR_TIMEOUT_S,
+                              encoding="utf-8", errors="replace", cwd=str(script.parent))
+        line = next((ln for ln in reversed((proc.stdout or "").splitlines()) if ln.startswith("{")), "")
+        out = json.loads(line) if line else {}
+        proc_err = "" if line else f"exit {proc.returncode}: " + (proc.stderr or "").strip()[-300:]
+    except (subprocess.TimeoutExpired, ValueError, OSError) as e:
+        out, proc_err = {"bpm": None, "error": f"{type(e).__name__}: {e}"}, ""
+    if not out and proc_err:
+        out = {"bpm": None, "error": proc_err}
+    if job is not None:
+        job.tempo_ocr = out
+    bpm = out.get("bpm")
+    if not bpm:
+        logger.info("omr %s: no tempo mark read (%s); default BPM",
+                    job.job_id if job else "-", out.get("error") or "none found")
+    return float(bpm) if bpm else None
 
 
 def _handoff_midi(job: OmrJob, midi_path: Path):

@@ -204,7 +204,44 @@ class TestScoreParser(_TmpDir):
         self.assertEqual(ts, "4/4")  # the pickup's 1/4 is not the song meter
 
 
+class TestTempoMark(_TmpDir):
+    """Why: homr emits no tempo, so every uploaded sheet played at 120 BPM
+    (Always remember us this way is marked ♩ = 69). The OCR'd mark must win
+    over the default, but never over a tempo the MusicXML itself carries."""
+
+    def test_reads_mark_whatever_the_note_glyph_became(self):
+        from omr_tempo import tempo_from_texts
+        self.assertEqual(tempo_from_texts(["Always remember us this way", "√= 69", "Am"]), 69.0)
+        self.assertEqual(tempo_from_texts(["J = 120"]), 120.0)
+        self.assertEqual(tempo_from_texts(["♩=66-72"]), 66.0)
+
+    def test_ignores_numbers_that_are_not_a_tempo_mark(self):
+        from omr_tempo import tempo_from_texts
+        self.assertIsNone(tempo_from_texts(["5", "Am", "2", "page 12"]))  # bar / page numbers
+        self.assertIsNone(tempo_from_texts(["= 7"]))                       # not a plausible BPM
+
+    def test_fallback_bpm_only_when_score_has_no_tempo(self):
+        s = score_parser.parse_musicxml(self.write("p.xml", PICKUP_XML), fallback_bpm=69)
+        self.assertEqual((s["bpm"], s["tempo_source"]), (69.0, "ocr"))
+        q = s["measures"][1]
+        self.assertAlmostEqual(q["end"] - q["time"], 4 * 60 / 69, places=2)   # notes actually slower
+        s2 = score_parser.parse_musicxml(self.write("f.xml", PIANO_XML), fallback_bpm=69)
+        self.assertEqual((s2["bpm"], s2["tempo_source"]), (90.0, "score"))
+        s3 = score_parser.parse_musicxml(self.write("p2.xml", PICKUP_XML))
+        self.assertEqual(s3["tempo_source"], "default")
+
+
 class TestOmrProcessor(_TmpDir):
+    def setUp(self):
+        super().setUp()
+        # No real OCR subprocess in unit tests (blank fixture pages anyway).
+        self._orig_tempo = omr_processor.detect_page_tempo
+        omr_processor.detect_page_tempo = lambda image, job=None: None
+
+    def tearDown(self):
+        omr_processor.detect_page_tempo = self._orig_tempo
+        super().tearDown()
+
     def test_pdf_renders_one_png_per_page(self):
         import fitz
         pdf = self.tmp / "s.pdf"

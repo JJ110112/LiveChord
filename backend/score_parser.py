@@ -420,8 +420,14 @@ def _build(raw: _RawScore, explicit_tempo: bool) -> dict:
     }
 
 
-def parse_musicxml(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> dict:
-    """Parse one MusicXML (or .mxl) file, or several pages joined in order."""
+def parse_musicxml(paths: Union[str, Path, Iterable[Union[str, Path]]],
+                   fallback_bpm: Optional[float] = None) -> dict:
+    """Parse one MusicXML (or .mxl) file, or several pages joined in order.
+
+    ``fallback_bpm`` (the metronome mark read off the page image by OCR) is
+    used only when the MusicXML carries no tempo; ``tempo_source`` then says
+    ``"ocr"`` instead of ``"default"``.
+    """
     if isinstance(paths, (str, Path)):
         paths = [paths]
     raws = [_parse_raw(Path(p)) for p in paths]
@@ -431,7 +437,12 @@ def parse_musicxml(paths: Union[str, Path, Iterable[Union[str, Path]]]) -> dict:
     _drop_contradicted_meters(raw)
     if not raw.notes:
         raise ScoreParseError("score contains no pitched notes")
+    source = "score" if raw.tempos else "default"
+    if not raw.tempos and fallback_bpm and fallback_bpm > 0:
+        raw.tempos = [(0.0, float(fallback_bpm))]
+        source = "ocr"
     score = _build(raw, explicit_tempo=bool(raw.tempos))
+    score["tempo_source"] = source
     return score
 
 

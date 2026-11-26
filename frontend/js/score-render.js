@@ -115,6 +115,18 @@
     return fallback;
   }
 
+  // VexFlow 4 reads the dot count from "hd" / "qd" / "8d" but does NOT draw
+  // the dot: without the Dot modifier a dotted half reads as a plain half
+  // followed by an unexplained gap.
+  function _attachDots(sn, spec) {
+    const VF = _VF();
+    if (!VF || !/d$/.test(String(spec && spec.dur || ""))) return;
+    try {
+      if (VF.Dot && VF.Dot.buildAndAttach) VF.Dot.buildAndAttach([sn], { all: true });
+      else if (sn.addDotToAll) sn.addDotToAll();
+    } catch (_) {}
+  }
+
   // ------- ScoreRender public API -------
 
   const ScoreRender = {
@@ -252,14 +264,37 @@
           .setType(VF.StaveConnector.type.SINGLE_LEFT).setContext(ctx).draw();
       } catch (_) {}
 
+      // A short first / last bar on the page is a pickup or a cut-off end
+      // bar (sheet-music MIDI writes the pickup as its own 2/4). Notating it
+      // as a full meter window stretched its 16ths into 8ths; instead it is
+      // notated at the page's typical bar length — a pickup ends on its bar
+      // line with leading rests, a short end bar gets trailing rests.
+      const lens = barWindows.map(w => w.end - w.start).sort((a, b) => a - b);
+      const typicalBar = lens.length > 1 ? lens[Math.floor(lens.length / 2)] : fallbackBarSecs;
+      const within = (evs, s, e) => (evs || []).filter(ev => {
+        const t = _eventTime(ev);
+        return t < e - 0.001 && t + _eventDuration(ev, 0) > s + 0.001;
+      });
+
       // Notes — per bar Voice with Padding Patch
       this._pendingTies = {};
       for (let i = 0; i < numBars; i++) {
-        const barStart = barWindows[i].start;
-        const barEnd = barWindows[i].end;
+        let barStart = barWindows[i].start;
+        let barEnd = barWindows[i].end;
+        let rhSrc = rhNotes, lhSrc = lhNotes;
+        const short = (barEnd - barStart) < 0.9 * typicalBar;
+        if (short && (i === 0 || i === numBars - 1) && numBars > 1) {
+          rhSrc = within(rhNotes, barStart, barEnd);
+          lhSrc = within(lhNotes, barStart, barEnd);
+          if (i === 0) barStart = barEnd - typicalBar;
+          else barEnd = barStart + typicalBar;
+          // Cursor follows the same window the notes were placed in.
+          this._barLayout[i].tStart = barStart;
+          this._barLayout[i].tEnd = barEnd;
+        }
         const localQuarterSecs = Math.max(0.001, (barEnd - barStart) / meter.quarterBeats);
-        const rhVexNotes = this._buildBarNotesV2(rhNotes, barStart, barEnd, localQuarterSecs, meter, key, "treble");
-        const lhVexNotes = this._buildBarNotesV2(lhNotes, barStart, barEnd, localQuarterSecs, meter, key, "bass");
+        const rhVexNotes = this._buildBarNotesV2(rhSrc, barStart, barEnd, localQuarterSecs, meter, key, "treble");
+        const lhVexNotes = this._buildBarNotesV2(lhSrc, barStart, barEnd, localQuarterSecs, meter, key, "bass");
         this._drawVoice(rhVexNotes, trebleStaves[i], meter);
         this._drawVoice(lhVexNotes, bassStaves[i], meter);
       }
@@ -334,12 +369,14 @@
           clef,
         });
         sn._lcBeats = spec.beats;
+        _attachDots(sn, spec);
         return sn;
       };
 
       const makeNote = (keys, spec, tieIn, tieOut, midis, time) => {
         const sn = new VF.StaveNote({ keys, duration: spec.dur, clef });
         sn._lcBeats = spec.beats;
+        _attachDots(sn, spec);
         sn._lcMidis = midis || [];
         sn._lcTime = time;
         sn._lcTieIn = tieIn || [];
@@ -450,11 +487,12 @@
         const stEnd = stave.getX() + stave.getWidth();
         const stStart = (typeof stave.getNoteStartX === "function") ? stave.getNoteStartX() : stave.getX();
         const musicW = Math.max(40, stEnd - stStart - 44);
-        // Export only (opts.beams): beam eighths/sixteenths per beat so a run
-        // of 16ths reads as a group and drops its flags. Must exist before
-        // format() so flags aren't counted into the width.
+        // Beam eighths/sixteenths per beat (dotted quarter in 6/8, 12/8) so a
+        // run of 16ths reads as a group, like a printed score, and drops its
+        // flags. Must exist before format() so flags aren't counted into the
+        // width. opts.beams === false turns it off.
         let beams = [];
-        if (this._opts && this._opts.beams && VF.Beam && VF.Beam.generateBeams) {
+        if (!(this._opts && this._opts.beams === false) && VF.Beam && VF.Beam.generateBeams) {
           try {
             const groups = meter.denominator === 8 && meter.numerator % 3 === 0
               ? [new VF.Fraction(3, 8)] : [new VF.Fraction(1, 4)];
