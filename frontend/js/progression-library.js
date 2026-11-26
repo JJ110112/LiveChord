@@ -451,19 +451,21 @@
     { name: "古典 / 合唱", styles: [["Alberti", "Alberti Bass"], ["ChoralWorld", "Choral World 天籟流動"]] },
   ];
 
+  // Chromatic order, fixed display spelling (C C# D Eb E F F# G Ab A Bb B).
+  // `sharp` still steers the Strands tritone-sub choice for flat keys.
   const KEYS = [
     { name: "C",  pc: 0,  sharp: false },
-    { name: "G",  pc: 7,  sharp: true },
-    { name: "D",  pc: 2,  sharp: true },
-    { name: "A",  pc: 9,  sharp: true },
-    { name: "E",  pc: 4,  sharp: true },
-    { name: "B",  pc: 11, sharp: true },
-    { name: "F#", pc: 6,  sharp: true },
-    { name: "F",  pc: 5,  sharp: false },
-    { name: "Bb", pc: 10, sharp: false },
-    { name: "Eb", pc: 3,  sharp: false },
-    { name: "Ab", pc: 8,  sharp: false },
     { name: "C#", pc: 1,  sharp: false },
+    { name: "D",  pc: 2,  sharp: true },
+    { name: "Eb", pc: 3,  sharp: false },
+    { name: "E",  pc: 4,  sharp: true },
+    { name: "F",  pc: 5,  sharp: false },
+    { name: "F#", pc: 6,  sharp: true },
+    { name: "G",  pc: 7,  sharp: true },
+    { name: "Ab", pc: 8,  sharp: false },
+    { name: "A",  pc: 9,  sharp: true },
+    { name: "Bb", pc: 10, sharp: false },
+    { name: "B",  pc: 11, sharp: true },
   ];
   const SHARP_NAMES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   // 固定顯示拼法（utils.js NOTE_NAMES_DISPLAY）：和弦名稱不依調號升降。
@@ -1494,7 +1496,14 @@
     return normDeg(NOTE_VAL[m[1]] + (m[2] === "b" ? -1 : m[2] === "#" ? 1 : 0));
   }
 
-  const MINOR_KEY_NAMES = ["Am", "Em", "Bm", "F#m", "C#m", "G#m", "Dm", "Gm", "Cm", "Fm", "Bbm", "Ebm"];
+  const MINOR_KEY_NAMES = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "Abm", "Am", "Bbm", "Bm"];
+  // A saved key spelt the old way ("Db", "G#m") → the option with the same pitch.
+  function keyOptionName(name) {
+    const minor = /m$/.test(String(name || ""));
+    const pc = keyNameToPc(name);
+    const list = minor ? MINOR_KEY_NAMES : KEYS.map((k) => k.name);
+    return list.find((n) => keyNameToPc(n) === pc) || name;
+  }
 
   // Guess the key from absolute chord tokens: score all 24 keys by diatonic
   // fit, with a bonus for the tonic at the start / end. Returns "C" or "Am".
@@ -1653,7 +1662,7 @@
     ed.querySelector(".proglib-editor-title").textContent = prog ? `編輯：${prog.name}` : "新增自訂進行";
     ed.querySelector("[name=name]").value = prog ? prog.name : "";
     ed.querySelector("[name=text]").value = prog ? (prog.input_text || specsToRoman(prog.chords)) : "";
-    ed.querySelector("[name=inkey]").value = (prog && prog.input_key) || state.keyName;
+    ed.querySelector("[name=inkey]").value = keyOptionName((prog && prog.input_key) || state.keyName);
     ed.dataset.inkeyTouched = prog && prog.input_key ? "1" : "";
     ed.querySelector("[name=desc]").value = prog ? prog.desc : "";
     ed.querySelector("[name=url]").value = prog ? prog.source_url : "";
@@ -2195,7 +2204,7 @@
         if (!target) return;
         if (LIBRARY[target.style]) state.style = target.style;
         state.progId = target.progId;
-        if (KEYS.some((k) => k.name === target.keyName)) state.keyName = target.keyName;
+        if (target.keyName && KEYS.some((k) => k.name === keyOptionName(target.keyName))) state.keyName = keyOptionName(target.keyName);
         if (Number.isFinite(Number(target.bpm))) state.bpm = clamp(Math.round(Number(target.bpm)), 40, 180);
         if ([2, 4, 8, 16].includes(Number(target.beats))) state.beats = Number(target.beats);
         refs.style.value = state.style;
@@ -2259,7 +2268,7 @@
       if (!obj || typeof obj !== "object") return;
       if (obj.style && LIBRARY[obj.style]) state.style = obj.style;
       if (obj.progId && (state.style === CUSTOM_STYLE || (LIBRARY[state.style].progressions || []).some((p) => p.id === obj.progId))) state.progId = obj.progId;
-      if (obj.keyName && KEYS.some((k) => k.name === obj.keyName)) state.keyName = obj.keyName;
+      if (obj.keyName && KEYS.some((k) => k.name === keyOptionName(obj.keyName))) state.keyName = keyOptionName(obj.keyName);
       if (Number.isFinite(Number(obj.bpm))) state.bpm = clamp(Math.round(Number(obj.bpm)), 40, 180);
       if ([2, 4, 8, 16].includes(Number(obj.beats))) state.beats = Number(obj.beats);
       if ([1, 2, 3].includes(Number(obj.ambientDensity))) state.ambientDensity = Number(obj.ambientDensity);

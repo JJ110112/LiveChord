@@ -22,12 +22,12 @@
   // sharp/flat spelling preference so chromatic roots stay idiomatic. Mirrors
   // the KEYS table in progression-library.js.
   const KEYS = [
-    { name: "C", pc: 0, sharp: false }, { name: "G", pc: 7, sharp: true },
-    { name: "D", pc: 2, sharp: true }, { name: "A", pc: 9, sharp: true },
-    { name: "E", pc: 4, sharp: true }, { name: "B", pc: 11, sharp: true },
-    { name: "F#", pc: 6, sharp: true }, { name: "F", pc: 5, sharp: false },
-    { name: "Bb", pc: 10, sharp: false }, { name: "Eb", pc: 3, sharp: false },
-    { name: "Ab", pc: 8, sharp: false }, { name: "C#", pc: 1, sharp: false },
+    { name: "C", pc: 0, sharp: false }, { name: "C#", pc: 1, sharp: false },
+    { name: "D", pc: 2, sharp: true }, { name: "Eb", pc: 3, sharp: false },
+    { name: "E", pc: 4, sharp: true }, { name: "F", pc: 5, sharp: false },
+    { name: "F#", pc: 6, sharp: true }, { name: "G", pc: 7, sharp: true },
+    { name: "Ab", pc: 8, sharp: false }, { name: "A", pc: 9, sharp: true },
+    { name: "Bb", pc: 10, sharp: false }, { name: "B", pc: 11, sharp: true },
   ];
   // 固定顯示拼法（C# F# 升記號，其餘降記號）— 和弦／音名文字一律採此拼法，不依調號升降。
   const FLAT_NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
@@ -337,7 +337,8 @@
         state.scale = s;
         state.path = [{ deg: 0, minor: s === "minor" }];
       }
-      const k = localStorage.getItem(KEY_KEY);
+      let k = localStorage.getItem(KEY_KEY);
+      if (k === "Db") k = "C#"; // saved before the C# display spelling
       if (k && KEYS.some((x) => x.name === k)) state.keyName = k;
     } catch {}
   }
