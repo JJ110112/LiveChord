@@ -1527,5 +1527,8 @@
   "toast.jam.adding": "加入中…",
   "toast.jam.added": "已加入 {n} 首到「{style}」（{already} 首原本就在）",
   "toast.jam.removed": "已移除〈{title}〉",
-  "toast.jam.failed": "Jam music 失敗：{err}"
+  "toast.jam.failed": "Jam music 失敗：{err}",
+  "home.jam.delete_style_title": "刪除這個風格（不刪除音檔）",
+  "home.jam.delete_style_confirm": "刪除 Jam 風格「{style}」（{n} 首）？\n音檔不會被刪除；之後把資料夾加入同名風格可以找回。",
+  "toast.jam.style_deleted": "已刪除風格「{style}」"
 }

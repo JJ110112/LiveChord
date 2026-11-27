@@ -40,7 +40,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>(function(){try{var t=localStorage.getItem('livechord_theme');if(/^(light|forest|sakura|sunny|sky)$/.test(t))document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/home.css?v=81">
+  <link rel="stylesheet" href="/css/home.css?v=82">
 
   <link rel="stylesheet" href="/css/help.css?v=10">
   <link rel="stylesheet" href="/css/tutorial.css?v=1">
@@ -51,7 +51,7 @@
   <script src="/js/auth.js?v=7"></script>
   <!-- Phase C: i18n. Loads translation dict (en default, zh-TW available),
        patches [data-i18n] / [data-i18n-attr] nodes on DOMContentLoaded. -->
-  <script src="/js/i18n.js?v=79"></script>
+  <script src="/js/i18n.js?v=80"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -603,6 +603,12 @@
               title="Jam style" aria-label="Jam style"></select>
       <button id="jamRefreshList" class="queue-btn" type="button"
               title="New list" aria-label="New list">&#x21bb;</button>
+      <button id="jamDeleteStyle" class="queue-btn jam-delete-style" type="button"
+              data-i18n-attr="title=home.jam.delete_style_title,aria-label=home.jam.delete_style_title"
+              title="Delete this style" aria-label="Delete this style">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2"
+             stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+      </button>
     </div>
     <div id="jamTracksList" class="horizontal-scroll"></div>
   </section>
@@ -966,6 +972,6 @@ if (matchMedia("(display-mode: standalone)").matches && _btnInstall) {
   <script src="/js/scale-lab.js?v=5"></script>
   <script src="/js/trends-explorer.js?v=3"></script>
 <script src="/js/app.js?v=138"></script>
-<script src="/js/jam-tracks.js?v=5"></script>
+<script src="/js/jam-tracks.js?v=6"></script>
 </body>
 </html>

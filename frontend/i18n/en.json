@@ -1527,5 +1527,8 @@
   "toast.jam.adding": "Adding…",
   "toast.jam.added": "Added {n} songs to \"{style}\" ({already} were already there)",
   "toast.jam.removed": "Removed \"{title}\"",
-  "toast.jam.failed": "Jam music failed: {err}"
+  "toast.jam.failed": "Jam music failed: {err}",
+  "home.jam.delete_style_title": "Delete this style (audio files are kept)",
+  "home.jam.delete_style_confirm": "Delete the Jam style \"{style}\" ({n} songs)?\nAudio files are not deleted; adding a folder to a style with the same name brings it back.",
+  "toast.jam.style_deleted": "Deleted the style \"{style}\""
 }

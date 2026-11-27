@@ -29,9 +29,10 @@ JAM_TRACKS_FILE = DATA_DIR / "jam_tracks.json"
 LIBRARY_STYLES_FILE = DATA_DIR / "jam_library_styles.json"
 
 # User edits on top of the two generated files above (which are rebuilt and
-# would lose hand edits): {"added": {style: [track]}, "removed": {style: [path]}}.
-# Added tracks join a style (or create one); removed paths are hidden from
-# that style whichever file they came from. Audio files are never touched.
+# would lose hand edits): {"added": {style: [track]}, "removed": {style: [path]},
+# "hidden_styles": [style]}. Added tracks join a style (or create one); removed
+# paths are hidden from that style whichever file they came from; a hidden
+# style is dropped from the list. Audio files are never touched.
 JAM_USER_FILE = DATA_DIR / "jam_user.json"
 _user_lock = threading.Lock()
 
@@ -77,7 +78,8 @@ def _load_user() -> dict:
         data = {}
     added = data.get("added") if isinstance(data.get("added"), dict) else {}
     removed = data.get("removed") if isinstance(data.get("removed"), dict) else {}
-    return {"added": added, "removed": removed}
+    hidden = data.get("hidden_styles") if isinstance(data.get("hidden_styles"), list) else []
+    return {"added": added, "removed": removed, "hidden_styles": hidden}
 
 
 def _save_user(data: dict) -> None:
@@ -101,6 +103,8 @@ def jam_style_tracks(style: Optional[str]) -> list:
     if not style:
         return _load_jam_tracks().get("tracks", [])
     user = _load_user()
+    if style in user["hidden_styles"]:
+        return []
     tracks = _generated_style_tracks(style)
     seen = {t.get("path") for t in tracks}
     for t in user["added"].get(style) or []:
@@ -134,6 +138,10 @@ def jam_tracks_styles():
         if name not in known
     ]
     library_only = [s for s in library_only + user_only if s["count"]]
+    hidden = set(_load_user()["hidden_styles"])
+    if hidden:
+        curated = [s for s in curated if s["name"] not in hidden]
+        library_only = [s for s in library_only if s["name"] not in hidden]
     return {
         "total": data.get("total", 0),
         "target": data.get("target", 0),
@@ -238,6 +246,8 @@ def jam_add_folder(body: JamAddFolderIn):
             for t in tracks if t["path"] not in have
         ]
         rows.extend(new)
+        if style in user["hidden_styles"]:  # adding to a deleted style brings it back
+            user["hidden_styles"] = [h for h in user["hidden_styles"] if h != style]
         folder_paths = {t["path"] for t in tracks}
         restored = 0
         if user["removed"].get(style):
@@ -267,3 +277,23 @@ def jam_remove_track(body: JamRemoveIn):
                 hidden.append(path)
         _save_user(user)
     return {"ok": True, "style": style, "count": len(jam_style_tracks(style))}
+
+
+class JamStyleIn(BaseModel):
+    style: str = Field(..., min_length=1, max_length=40)
+
+
+@router.post("/jam_tracks/delete_style", dependencies=[Depends(require_personal_mode)])
+def jam_delete_style(body: JamStyleIn):
+    """Delete a Jam style from the list. Songs the user added to it are
+    dropped; a generated style (curated / library-wide) is remembered as
+    hidden so the next rebuild does not bring it back. Audio is untouched."""
+    style = body.style.strip()
+    with _user_lock:
+        user = _load_user()
+        user["added"].pop(style, None)
+        user["removed"].pop(style, None)
+        if _generated_style_tracks(style) and style not in user["hidden_styles"]:
+            user["hidden_styles"].append(style)
+        _save_user(user)
+    return {"ok": True, "style": style}

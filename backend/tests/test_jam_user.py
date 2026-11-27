@@ -104,5 +104,27 @@ class JamUserOverlayTest(unittest.TestCase):
         self.assertNotIn("@1/Jazz/a.flac", self._paths("Other"))
 
 
+    def test_deleted_generated_style_stays_gone_after_rebuild(self):
+        jam.jam_delete_style(jam.JamStyleIn(style="Jazz"))
+        self.assertNotIn("Jazz", [s["name"] for s in jam.jam_tracks_styles()["styles"]])
+        self.assertEqual(self._paths("Jazz"), [])
+        # A library scan rewrites the generated file — the deletion must hold.
+        self._write_base([_t("@1/Jazz/a.flac"), _t("@1/Jazz/z.flac")])
+        self.assertNotIn("Jazz", [s["name"] for s in jam.jam_tracks_styles()["styles"]])
+
+    def test_deleting_user_style_drops_its_songs(self):
+        jam.jam_add_folder(jam.JamAddFolderIn(folder="@1/Mine", style="Mine"))
+        jam.jam_delete_style(jam.JamStyleIn(style="Mine"))
+        self.assertNotIn("Mine", [s["name"] for s in jam.jam_tracks_styles()["styles"]])
+        data = json.loads(self.user_file.read_text(encoding="utf-8"))
+        self.assertNotIn("Mine", data["added"])
+        self.assertNotIn("Mine", data["hidden_styles"])  # nothing generated to hide
+
+    def test_adding_to_a_deleted_style_brings_it_back(self):
+        jam.jam_delete_style(jam.JamStyleIn(style="Jazz"))
+        jam.jam_add_folder(jam.JamAddFolderIn(folder="@1/Mine", style="Jazz"))
+        self.assertIn("Jazz", [s["name"] for s in jam.jam_tracks_styles()["styles"]])
+        self.assertIn("@1/Mine/x.flac", self._paths("Jazz"))
+
 if __name__ == "__main__":
     unittest.main()

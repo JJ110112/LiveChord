@@ -4,6 +4,7 @@
   const section = document.getElementById("secJamTracks");
   const styleSelect = document.getElementById("jamStyleSelect");
   const refreshListBtn = document.getElementById("jamRefreshList");
+  const deleteStyleBtn = document.getElementById("jamDeleteStyle");
   const countEl = document.getElementById("jamStyleCount");
   const listEl = document.getElementById("jamTracksList");
   const playSeq = document.getElementById("jamPlaySeq");
@@ -178,6 +179,25 @@
     }
   }
 
+  // 🗑 next to the style picker: delete the whole style (audio stays).
+  async function deleteStyle() {
+    const style = styleSelect.value || "";
+    const s = styleList.find((x) => x.name === style);
+    if (!style || !confirm(_t("home.jam.delete_style_confirm", { style, n: s ? s.count : 0 }))) return;
+    try {
+      await _post("/api/jam_tracks/delete_style", { style });
+      await reloadStyles();
+      if (!styleList.length) { section.style.display = "none"; return; }
+      const next = styleList[0].name;
+      styleSelect.value = next;
+      localStorage.setItem(LS_KEY, next);
+      await loadStyleTracks(next, { fresh: true });
+      showToast(_t("toast.jam.style_deleted", { style }), 2500);
+    } catch (err) {
+      showToast(_t("toast.jam.failed", { err: err.message }), 3500);
+    }
+  }
+
   // ＋ Jam next to the library folder ▶/🔀: pick a style (or a new one).
   let menuEl = null;
   function closeAddMenu() {
@@ -269,6 +289,10 @@
         localStorage.setItem(LS_MONTH_KEY, `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, "0")}`);
         loadStyleTracks(styleSelect.value, { fresh: true });
       });
+
+      if (deleteStyleBtn) {
+        deleteStyleBtn.addEventListener("click", (e) => { e.preventDefault(); deleteStyle(); });
+      }
 
       if (refreshListBtn) {
         refreshListBtn.addEventListener("click", (e) => {
