@@ -525,7 +525,72 @@ ${body}
 </html>`;
   }
 
+  // Notes with no finger yet (旋 mode melody) get one from the backend, which
+  // runs the same fingering engine as the accompaniment. Returns a copy of
+  // the score; the player's own note arrays are not touched.
+  const _hasFinger = (n) => +n.finger >= 1 && +n.finger <= 5;
+  async function _fillMissingFingers(score) {
+    const out = Object.assign({}, score);
+    for (const [k, hand] of [['rh', 'right'], ['lh', 'left']]) {
+      const src = score[k] || [];
+      const idx = [];
+      src.forEach((n, i) => {
+        if (!_hasFinger(n) && Number.isFinite(+(n.pitch != null ? n.pitch : n.midi))) idx.push(i);
+      });
+      if (!idx.length) continue;
+      const res = await fetch('/api/ai/fingering', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          hand,
+          notes: idx.map(i => ({ time: _noteTime(src[i]), pitch: Math.round(+(src[i].pitch != null ? src[i].pitch : src[i].midi)) })),
+        }),
+      });
+      if (!res.ok) throw new Error(res.status + ' ' + res.statusText);
+      const fingers = (await res.json()).fingers || [];
+      const copy = src.slice();
+      idx.forEach((i, j) => { if (fingers[j]) copy[i] = Object.assign({}, src[i], { finger: fingers[j] }); });
+      out[k] = copy;
+    }
+    return out;
+  }
+
   function _exportScorePdf(opts, modalEls) {
+    const needFingers = opts.withFingering
+      && ['rh', 'lh'].some(k => (opts.score[k] || []).some(n => !_hasFinger(n)));
+    if (needFingers) {
+      if (modalEls && modalEls.backdrop && modalEls.backdrop.parentNode) {
+        modalEls.backdrop.parentNode.removeChild(modalEls.backdrop);
+      }
+      // Open synchronously inside the click chain (mobile blocks async
+      // popups), fill it once the fingers arrive.
+      const w = window.open('', '_blank');
+      if (!w) {
+        _toast(_t('toast.export.popup_blocked'), 5000);
+        return;
+      }
+      w.document.write('<!DOCTYPE html><meta charset="utf-8"><p style="font:16px system-ui,sans-serif;padding:24px">'
+        + _escapeHtml(_t('player.export.score_fingering_loading')) + '</p>');
+      _fillMissingFingers(opts.score)
+        .catch(e => {
+          _toast(_t('toast.export.fingering_failed', { err: (e && e.message) || 'unknown' }), 5000);
+          return opts.score;
+        })
+        .then(score => {
+          let html;
+          try {
+            html = _buildScoreHtml(Object.assign({}, opts, { score }));
+          } catch (e) {
+            try { w.close(); } catch (_) {}
+            _toast(_t('toast.export.failed', { err: e.message || 'render failed' }));
+            return;
+          }
+          w.document.open();
+          w.document.write(html);
+          w.document.close();
+        });
+      return;
+    }
     let html;
     try {
       html = _buildScoreHtml(opts);

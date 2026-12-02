@@ -518,14 +518,16 @@
      *  right hand in a row ABOVE the treble staff, left hand in a row BELOW
      *  the bass staff. A note whose stem / ledger lines poke past the staff
      *  pushes its number further out so it never sits on the note. Chord
-     *  fingers stack in a column, highest note on top. Tie continuations
-     *  aren't re-labelled; notes without a finger (melody mode) get none. */
+     *  fingers stack in a column, highest note on top. Each digit sits in a
+     *  small circle so it can't be read as a jianpu number. Tie
+     *  continuations aren't re-labelled; notes without a finger get none. */
     _drawFingering(stavenotes, stave) {
       const svg = this._context && this._context.svg;
       if (!svg || !stave) return;
       const NS = "http://www.w3.org/2000/svg";
-      const FONT = 11;
-      const STEP = FONT + 1;
+      const FONT = 9.5;
+      const R = 6.3;                 // circle radius; ys below are circle centres
+      const STEP = 2 * R + 1;
       for (const sn of stavenotes || []) {
         const fingers = sn._lcFingers;
         if (!fingers || !fingers.length) continue;
@@ -541,28 +543,39 @@
         const above = sn._lcClef !== "bass";
         let ys;
         if (above) {
-          // Baseline of the bottom (lowest-note) digit.
-          let base = stave.getYForLine(0) - 7;
-          if (bb) base = Math.min(base, bb.getY() - 4);
-          base = Math.max(base, FONT + (labels.length - 1) * STEP);
+          // Centre of the bottom (lowest-note) circle.
+          let base = stave.getYForLine(0) - R - 3;
+          if (bb) base = Math.min(base, bb.getY() - R - 2);
+          base = Math.max(base, R + 1 + (labels.length - 1) * STEP);
           ys = labels.map((_, k) => base - (labels.length - 1 - k) * STEP);
         } else {
-          // Baseline of the top (highest-note) digit.
-          let top = stave.getYForLine(4) + 7 + FONT;
-          if (bb) top = Math.max(top, bb.getY() + bb.getH() + 4 + FONT);
+          // Centre of the top (highest-note) circle.
+          let top = stave.getYForLine(4) + R + 3;
+          if (bb) top = Math.max(top, bb.getY() + bb.getH() + R + 2);
           // Keep the stack inside the sheet for very low chords (C2 + ledgers).
           const H = (this._host && this._host.clientHeight) || 0;
-          if (H) top = Math.min(top, H - 2 - (labels.length - 1) * STEP);
+          if (H) top = Math.min(top, H - R - 1 - (labels.length - 1) * STEP);
           ys = labels.map((_, k) => top + k * STEP);
         }
         labels.forEach((f, k) => {
+          const c = document.createElementNS(NS, "circle");
+          c.setAttribute("cx", x.toFixed(1));
+          c.setAttribute("cy", ys[k].toFixed(1));
+          c.setAttribute("r", String(R));
+          c.setAttribute("class", "lc-fg-ring");
+          c.setAttribute("fill", "#fff");
+          c.setAttribute("stroke", "#000");
+          c.setAttribute("stroke-width", "0.9");
+          svg.appendChild(c);
           const t = document.createElementNS(NS, "text");
           t.setAttribute("x", x.toFixed(1));
           t.setAttribute("y", ys[k].toFixed(1));
           t.setAttribute("class", "lc-fg");
           t.setAttribute("text-anchor", "middle");
-          t.setAttribute("font-family", "Georgia, 'Times New Roman', serif");
+          t.setAttribute("dominant-baseline", "central");
+          t.setAttribute("font-family", "Arial, Helvetica, sans-serif");
           t.setAttribute("font-size", String(FONT));
+          t.setAttribute("font-weight", "700");
           t.setAttribute("fill", "#000");
           t.textContent = String(f);
           svg.appendChild(t);

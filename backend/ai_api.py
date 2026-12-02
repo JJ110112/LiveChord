@@ -297,6 +297,29 @@ class SongTypeLabelRequest(BaseModel):
     survey_id: str = "phase0_5_song_type_heldout_seed_20260522"
 
 
+class FingeringNote(BaseModel):
+    time: float
+    pitch: int
+
+
+class FingeringRequest(BaseModel):
+    notes: List[FingeringNote] = Field(default_factory=list, max_length=20000)
+    hand: str = "right"
+
+
+@router.post("/fingering")
+def fingering(body: FingeringRequest):
+    """Piano fingering (1-5) for arbitrary notes, e.g. the extracted melody,
+    which has none. Same `_assign_fingering` the accompaniment uses, so both
+    hands come from one algorithm. Returns fingers in input order."""
+    from ai.accompaniment_generator import _assign_fingering
+
+    hand = "left" if body.hand == "left" else "right"
+    events = [{"time": round(n.time, 3), "pitch": n.pitch} for n in body.notes]
+    _assign_fingering(events, hand=hand)
+    return {"fingers": [e.get("finger") for e in events]}
+
+
 @router.post("/jazzify")
 async def jazzify(body: JazzifyRequest):
     """Jazzify: 將和弦進行重配為爵士風格"""
