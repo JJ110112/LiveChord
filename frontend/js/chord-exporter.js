@@ -468,6 +468,7 @@ ${bodyHtml}
       width: W, height: H,
       jianpu: withJianpu ? (midi) => _JP_LABELS[((midi - tonic) % 12 + 12) % 12] : null,
       jianpuSize: jpSize,
+      fingering: !!opts.withFingering,
       chords: (chordData.chords || []).map(c => ({ time: +c.time, text: c.chord || '' }))
         .filter(c => c.text && c.text !== 'N'),
     });
@@ -767,7 +768,7 @@ ${body}
     const score = opts.score;
     const hasScore = !!(score && window.ScoreRender && window.ScoreRender.renderSheet
       && ((score.rh && score.rh.length) || (score.lh && score.lh.length)));
-    let scoreOpt = null, jpBox = null, jpSize = null;
+    let scoreOpt = null, jpBox = null, jpSize = null, fgBox = null;
     if (hasScore) {
       scoreOpt = _buildOptionRow('score', 'player.export.format_score', 'player.export.format_score_desc', false);
       modal.appendChild(scoreOpt.row);
@@ -798,10 +799,23 @@ ${body}
       });
       jpWrap.appendChild(jpSize);
       modal.appendChild(jpWrap);
+      // Piano finger numbers: RH above the treble staff, LH below the bass.
+      const fgLabel = document.createElement('label');
+      fgLabel.style.cssText = 'display:flex; align-items:center; gap:8px; margin:0 0 8px 34px; font-size:13px; cursor:pointer;';
+      fgBox = document.createElement('input');
+      fgBox.type = 'checkbox';
+      try { fgBox.checked = localStorage.getItem('livechord_export_score_fingering') === 'true'; } catch (_) { fgBox.checked = false; }
+      const fgSpan = document.createElement('span');
+      fgSpan.textContent = _t('player.export.score_fingering');
+      fgLabel.appendChild(fgBox);
+      fgLabel.appendChild(fgSpan);
+      modal.appendChild(fgLabel);
       const syncJp = () => {
         jpBox.disabled = !scoreOpt.radio.checked;
         jpSize.disabled = !scoreOpt.radio.checked || !jpBox.checked;
         jpWrap.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
+        fgBox.disabled = !scoreOpt.radio.checked;
+        fgLabel.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
       };
       [pdfOpt.radio, midiOpt.radio, scoreOpt.radio, jpBox].forEach(r => r.addEventListener('change', syncJp));
       syncJp();
@@ -867,8 +881,9 @@ ${body}
       if (format === 'score') {
         try { localStorage.setItem('livechord_export_score_jianpu', jpBox.checked ? 'true' : 'false'); } catch (_) {}
         try { localStorage.setItem('livechord_export_score_jianpu_size', jpSize.value); } catch (_) {}
+        try { localStorage.setItem('livechord_export_score_fingering', fgBox.checked ? 'true' : 'false'); } catch (_) {}
         _exportScorePdf({ chordData: opts.chordData, score, title: opts.title,
-          withJianpu: jpBox.checked, jianpuSize: +jpSize.value }, modalEls);
+          withJianpu: jpBox.checked, jianpuSize: +jpSize.value, withFingering: fgBox.checked }, modalEls);
       } else if (format === 'pdf') {
         _exportPdf(callOpts, modalEls);
       } else {

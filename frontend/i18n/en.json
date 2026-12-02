@@ -1512,6 +1512,7 @@
   "player.export.score_jianpu": "Write jianpu numbers on the noteheads (1 = {tonic})",
   "player.export.score_jianpu_meta": "Jianpu 1 = {tonic}",
   "player.export.score_no_notes": "No notes to notate",
+  "player.export.score_fingering": "Show piano fingering (RH above the staff, LH below)",
   "player.export.score_jianpu_size": "Number size",
   "player.export.score_jianpu_size_small": "Small",
   "player.export.score_jianpu_size_medium": "Medium",

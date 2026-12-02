@@ -356,6 +356,7 @@
           sourceTime: t,
           end,
           pitch: Math.round(p),
+          finger: Number(e.finger) >= 1 && Number(e.finger) <= 5 ? Number(e.finger) : null,
           crossesIn: t < barStart - 0.001,
           crossesOut: end > barEnd + 0.001,
         });
@@ -373,12 +374,14 @@
         return sn;
       };
 
-      const makeNote = (keys, spec, tieIn, tieOut, midis, time) => {
+      const makeNote = (keys, spec, tieIn, tieOut, midis, time, fingers) => {
         const sn = new VF.StaveNote({ keys, duration: spec.dur, clef });
         sn._lcBeats = spec.beats;
         sn._lcDur = spec.dur;
         _attachDots(sn, spec);
         sn._lcMidis = midis || [];
+        sn._lcFingers = fingers || [];
+        sn._lcClef = clef;
         sn._lcTime = time;
         sn._lcTieIn = tieIn || [];
         sn._lcTieOut = tieOut || [];
@@ -441,7 +444,7 @@
             if ((i === durSpecs.length - 1 && item.crossesOut) || i < durSpecs.length - 1) tieOut.push({ id, index: idx });
           });
           notes.push(keys.length
-            ? makeNote(keys, durSpecs[i], tieIn, tieOut, items.map(it => it.pitch), t0)
+            ? makeNote(keys, durSpecs[i], tieIn, tieOut, items.map(it => it.pitch), t0, items.map(it => it.finger))
             : makeRest(durSpecs[i]));
         }
         prevEnd = Math.max(prevEnd, t0 + noteBeats * quarterSecs);
@@ -505,8 +508,65 @@
         beams.forEach(b => { try { b.setContext(this._context).draw(); } catch (_) {} });
         this._drawTiesForNotes(stavenotes);
         if (this._opts && typeof this._opts.jianpu === "function") this._drawJianpu(stavenotes);
+        if (this._opts && this._opts.fingering) this._drawFingering(stavenotes, stave);
       } catch (e) {
         console.warn("[score-render] voice draw failed", e);
+      }
+    },
+
+    /** Piano finger numbers (1-5) for the score export, printed-score style:
+     *  right hand in a row ABOVE the treble staff, left hand in a row BELOW
+     *  the bass staff. A note whose stem / ledger lines poke past the staff
+     *  pushes its number further out so it never sits on the note. Chord
+     *  fingers stack in a column, highest note on top. Tie continuations
+     *  aren't re-labelled; notes without a finger (melody mode) get none. */
+    _drawFingering(stavenotes, stave) {
+      const svg = this._context && this._context.svg;
+      if (!svg || !stave) return;
+      const NS = "http://www.w3.org/2000/svg";
+      const FONT = 11;
+      const STEP = FONT + 1;
+      for (const sn of stavenotes || []) {
+        const fingers = sn._lcFingers;
+        if (!fingers || !fingers.length) continue;
+        const tied = new Set((sn._lcTieIn || []).map(t => t.index));
+        // midis/fingers are sorted low→high; print high→low (top to bottom).
+        const labels = fingers.map((f, i) => (tied.has(i) ? null : f)).filter(f => f).reverse();
+        if (!labels.length) continue;
+        let x, bb = null;
+        try {
+          x = (sn.getNoteHeadBeginX() + sn.getNoteHeadEndX()) / 2;
+          bb = sn.getBoundingBox();
+        } catch (_) { continue; }
+        const above = sn._lcClef !== "bass";
+        let ys;
+        if (above) {
+          // Baseline of the bottom (lowest-note) digit.
+          let base = stave.getYForLine(0) - 7;
+          if (bb) base = Math.min(base, bb.getY() - 4);
+          base = Math.max(base, FONT + (labels.length - 1) * STEP);
+          ys = labels.map((_, k) => base - (labels.length - 1 - k) * STEP);
+        } else {
+          // Baseline of the top (highest-note) digit.
+          let top = stave.getYForLine(4) + 7 + FONT;
+          if (bb) top = Math.max(top, bb.getY() + bb.getH() + 4 + FONT);
+          // Keep the stack inside the sheet for very low chords (C2 + ledgers).
+          const H = (this._host && this._host.clientHeight) || 0;
+          if (H) top = Math.min(top, H - 2 - (labels.length - 1) * STEP);
+          ys = labels.map((_, k) => top + k * STEP);
+        }
+        labels.forEach((f, k) => {
+          const t = document.createElementNS(NS, "text");
+          t.setAttribute("x", x.toFixed(1));
+          t.setAttribute("y", ys[k].toFixed(1));
+          t.setAttribute("class", "lc-fg");
+          t.setAttribute("text-anchor", "middle");
+          t.setAttribute("font-family", "Georgia, 'Times New Roman', serif");
+          t.setAttribute("font-size", String(FONT));
+          t.setAttribute("fill", "#000");
+          t.textContent = String(f);
+          svg.appendChild(t);
+        });
       }
     },
 
@@ -585,7 +645,7 @@
      *  private instance (the live #scoreLayer state is untouched) and returns
      *  [{ svg: "<svg viewBox…>", width, height, start, end, labels:[{x,text}] }].
      *  opts: { systems: [[{start,end}, …], …], rhNotes, lhNotes, timeSig, key,
-     *          bpm, width, height, jianpu?: (midi, t) => string,
+     *          bpm, width, height, jianpu?: (midi, t) => string, fingering?: bool,
      *          chords?: [{time, text}] } */
     renderSheet(opts) {
       const VF = _VF();
@@ -607,7 +667,7 @@
             timeRange: { start, end },
             barLines: bars.map(b => b.start),
             timeSig: opts.timeSig, key: opts.key, bpm: opts.bpm,
-            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, jianpuSize: opts.jianpuSize, beams: true,
+            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, jianpuSize: opts.jianpuSize, fingering: !!opts.fingering, beams: true,
           });
           const svgEl = host.querySelector("svg");
           if (!svgEl) continue;

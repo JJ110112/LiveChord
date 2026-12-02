@@ -1512,6 +1512,7 @@
   "player.export.score_jianpu": "在音符上標示簡譜數字（1 = {tonic}）",
   "player.export.score_jianpu_meta": "簡譜 1 = {tonic}",
   "player.export.score_no_notes": "沒有可以記譜的音符",
+  "player.export.score_fingering": "標示鋼琴指法（右手在高音譜上方、左手在低音譜下方）",
   "player.export.score_jianpu_size": "數字大小",
   "player.export.score_jianpu_size_small": "小",
   "player.export.score_jianpu_size_medium": "中",
