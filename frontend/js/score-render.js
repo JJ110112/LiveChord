@@ -525,8 +525,8 @@
       const svg = this._context && this._context.svg;
       if (!svg || !stave) return;
       const NS = "http://www.w3.org/2000/svg";
-      const FONT = 9.5;
-      const R = 6.3;                 // circle radius; ys below are circle centres
+      const FONT = Math.max(7, Math.min(16, Number(this._opts.fingeringSize) || 9.5));
+      const R = FONT * 0.66;         // circle radius; ys below are circle centres
       const STEP = 2 * R + 1;
       for (const sn of stavenotes || []) {
         const fingers = sn._lcFingers;
@@ -680,7 +680,7 @@
             timeRange: { start, end },
             barLines: bars.map(b => b.start),
             timeSig: opts.timeSig, key: opts.key, bpm: opts.bpm,
-            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, jianpuSize: opts.jianpuSize, fingering: !!opts.fingering, beams: true,
+            rhNotes: opts.rhNotes, lhNotes: opts.lhNotes, jianpu: opts.jianpu, jianpuSize: opts.jianpuSize, fingering: !!opts.fingering, fingeringSize: opts.fingeringSize, beams: true,
           });
           const svgEl = host.querySelector("svg");
           if (!svgEl) continue;

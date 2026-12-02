@@ -462,13 +462,14 @@ ${bodyHtml}
     const key = String(chordData.key || 'C').replace(/m$/, '');
     const systems = window.ScoreRender.renderSheet({
       // Bigger digits need more room between noteheads.
-      systems: _scoreSystems(bars, rh, lh, W, Math.max(24, jpSize * 1.9), jpSize * 0.9),
+      systems: _scoreSystems(bars, rh, lh, W, Math.max(24, jpSize * 1.9, opts.withFingering ? (+opts.fingeringSize || 9.5) * 1.7 : 0), jpSize * 0.9),
       rhNotes: rh, lhNotes: lh,
       timeSig: chordData.time_signature || '4/4', key, bpm: +chordData.bpm || 120,
       width: W, height: H,
       jianpu: withJianpu ? (midi) => _JP_LABELS[((midi - tonic) % 12 + 12) % 12] : null,
       jianpuSize: jpSize,
       fingering: !!opts.withFingering,
+      fingeringSize: opts.fingeringSize,
       chords: (chordData.chords || []).map(c => ({ time: +c.time, text: c.chord || '' }))
         .filter(c => c.text && c.text !== 'N'),
     });
@@ -610,6 +611,58 @@ ${body}
     w.document.open();
     w.document.write(html);
     w.document.close();
+  }
+
+  // -------------------------------------------------------------
+  // Score → MP3. The server renders each hand with a piano SoundFont,
+  // balances them by measured loudness (RH balanceDb above LH) and encodes
+  // 320 kbps MP3 as a background job; we poll, then save the file. Fetched as
+  // a blob (not a plain link) so auth.js's fetch override adds the auth header.
+  // -------------------------------------------------------------
+  async function _exportScoreAudio(opts) {
+    const pick = (notes) => (notes || []).map(n => ({
+      time: _noteTime(n),
+      duration: Math.max(0.05, _noteEnd(n) - _noteTime(n)),
+      pitch: Math.round(+(n.pitch != null ? n.pitch : n.midi)),
+      velocity: Number.isFinite(+n.velocity) && +n.velocity > 0 ? +n.velocity : null,
+    })).filter(n => Number.isFinite(n.pitch));
+    const fail = (msg) => _toast(_t('toast.export.failed', { err: msg || 'unknown' }), 6000);
+    const readJson = (res) => res.json().catch(() => ({}));
+    _toast(_t('toast.export.audio_rendering'), 4000);
+    try {
+      const res = await fetch('/api/export/score-audio', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rh: pick(opts.score.rh), lh: pick(opts.score.lh),
+          balance_db: opts.balanceDb, title: opts.title || '',
+        }),
+      });
+      const data = await readJson(res);
+      if (!res.ok) throw new Error(data.detail || `${res.status} ${res.statusText}`);
+      const jid = data.job_id;
+      for (;;) {
+        await new Promise(r => setTimeout(r, 3000));
+        const sr = await fetch(`/api/export/score-audio/${jid}`);
+        const st = await readJson(sr);
+        if (!sr.ok) throw new Error(st.detail || `${sr.status} ${sr.statusText}`);
+        if (st.state === 'done') break;
+        if (st.state === 'error') throw new Error(st.error || 'render failed');
+      }
+      const fr = await fetch(`/api/export/score-audio/${jid}/file`);
+      if (!fr.ok) throw new Error((await readJson(fr)).detail || `${fr.status} ${fr.statusText}`);
+      const url = URL.createObjectURL(await fr.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = _safeFilename(opts.title) + '.mp3';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      _toast(_t('toast.export.audio_done'), 3000);
+    } catch (e) {
+      fail(e && e.message);
+    }
   }
 
   // -------------------------------------------------------------
@@ -833,7 +886,7 @@ ${body}
     const score = opts.score;
     const hasScore = !!(score && window.ScoreRender && window.ScoreRender.renderSheet
       && ((score.rh && score.rh.length) || (score.lh && score.lh.length)));
-    let scoreOpt = null, jpBox = null, jpSize = null, fgBox = null;
+    let scoreOpt = null, jpBox = null, jpSize = null, fgBox = null, fgSize = null, audioOpt = null, balRange = null;
     if (hasScore) {
       scoreOpt = _buildOptionRow('score', 'player.export.format_score', 'player.export.format_score_desc', false);
       modal.appendChild(scoreOpt.row);
@@ -865,8 +918,10 @@ ${body}
       jpWrap.appendChild(jpSize);
       modal.appendChild(jpWrap);
       // Piano finger numbers: RH above the treble staff, LH below the bass.
+      const fgWrap = document.createElement('div');
+      fgWrap.style.cssText = jpWrap.style.cssText;
       const fgLabel = document.createElement('label');
-      fgLabel.style.cssText = 'display:flex; align-items:center; gap:8px; margin:0 0 8px 34px; font-size:13px; cursor:pointer;';
+      fgLabel.style.cssText = 'display:flex; align-items:center; gap:8px; cursor:pointer;';
       fgBox = document.createElement('input');
       fgBox.type = 'checkbox';
       try { fgBox.checked = localStorage.getItem('livechord_export_score_fingering') === 'true'; } catch (_) { fgBox.checked = false; }
@@ -874,15 +929,61 @@ ${body}
       fgSpan.textContent = _t('player.export.score_fingering');
       fgLabel.appendChild(fgBox);
       fgLabel.appendChild(fgSpan);
-      modal.appendChild(fgLabel);
+      fgWrap.appendChild(fgLabel);
+      // Finger-number size (font px in the 760-px-wide sheet; circle follows).
+      fgSize = document.createElement('select');
+      fgSize.style.cssText = jpSize.style.cssText;
+      fgSize.setAttribute('aria-label', _t('player.export.score_fingering_size'));
+      let savedFg = '9.5';
+      try { savedFg = localStorage.getItem('livechord_export_score_fingering_size') || '9.5'; } catch (_) {}
+      [['8', 'small'], ['9.5', 'medium'], ['12', 'large'], ['14', 'xlarge']].forEach(([px, k]) => {
+        const o = document.createElement('option');
+        o.value = px;
+        o.textContent = _t('player.export.score_jianpu_size_' + k);
+        if (px === savedFg) o.selected = true;
+        fgSize.appendChild(o);
+      });
+      fgWrap.appendChild(fgSize);
+      modal.appendChild(fgWrap);
+      // Score → MP3 (server-rendered piano) with an RH / LH balance slider.
+      audioOpt = _buildOptionRow('audio', 'player.export.format_audio', 'player.export.format_audio_desc', false);
+      modal.appendChild(audioOpt.row);
+      const balWrap = document.createElement('div');
+      balWrap.style.cssText = 'display:flex; align-items:center; gap:8px; margin:0 0 8px 34px; font-size:13px;';
+      const balLabel = document.createElement('span');
+      balLabel.textContent = _t('player.export.audio_balance');
+      balRange = document.createElement('input');
+      balRange.type = 'range';
+      balRange.min = '-12'; balRange.max = '12'; balRange.step = '1';
+      let savedBal = '3';
+      try { savedBal = localStorage.getItem('livechord_export_audio_balance') || '3'; } catch (_) {}
+      balRange.value = savedBal;
+      balRange.style.cssText = 'flex:1; min-width:80px;';
+      balRange.setAttribute('aria-label', _t('player.export.audio_balance'));
+      const balVal = document.createElement('span');
+      balVal.style.cssText = 'min-width:96px; text-align:right; font-variant-numeric:tabular-nums;';
+      const showBal = () => {
+        const v = +balRange.value;
+        balVal.textContent = v === 0 ? _t('player.export.audio_balance_even')
+          : _t(v > 0 ? 'player.export.audio_balance_rh' : 'player.export.audio_balance_lh', { db: Math.abs(v) });
+      };
+      balRange.addEventListener('input', showBal);
+      showBal();
+      balWrap.appendChild(balLabel);
+      balWrap.appendChild(balRange);
+      balWrap.appendChild(balVal);
+      modal.appendChild(balWrap);
       const syncJp = () => {
         jpBox.disabled = !scoreOpt.radio.checked;
         jpSize.disabled = !scoreOpt.radio.checked || !jpBox.checked;
         jpWrap.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
         fgBox.disabled = !scoreOpt.radio.checked;
-        fgLabel.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
+        fgSize.disabled = !scoreOpt.radio.checked || !fgBox.checked;
+        fgWrap.style.opacity = scoreOpt.radio.checked ? '1' : '0.45';
+        balRange.disabled = !audioOpt.radio.checked;
+        balWrap.style.opacity = audioOpt.radio.checked ? '1' : '0.45';
       };
-      [pdfOpt.radio, midiOpt.radio, scoreOpt.radio, jpBox].forEach(r => r.addEventListener('change', syncJp));
+      [pdfOpt.radio, midiOpt.radio, scoreOpt.radio, audioOpt.radio, jpBox, fgBox].forEach(r => r.addEventListener('change', syncJp));
       syncJp();
     }
 
@@ -932,6 +1033,7 @@ ${body}
 
     dlBtn.addEventListener('click', () => {
       const format = (scoreOpt && scoreOpt.radio.checked) ? 'score'
+        : (audioOpt && audioOpt.radio.checked) ? 'audio'
         : (pdfOpt.radio.checked ? 'pdf' : (midiOpt.radio.checked ? 'midi' : 'pdf'));
       const useCurrentKey = useCurrentBox ? useCurrentBox.checked : true;
       const callOpts = {
@@ -947,8 +1049,14 @@ ${body}
         try { localStorage.setItem('livechord_export_score_jianpu', jpBox.checked ? 'true' : 'false'); } catch (_) {}
         try { localStorage.setItem('livechord_export_score_jianpu_size', jpSize.value); } catch (_) {}
         try { localStorage.setItem('livechord_export_score_fingering', fgBox.checked ? 'true' : 'false'); } catch (_) {}
+        try { localStorage.setItem('livechord_export_score_fingering_size', fgSize.value); } catch (_) {}
         _exportScorePdf({ chordData: opts.chordData, score, title: opts.title,
-          withJianpu: jpBox.checked, jianpuSize: +jpSize.value, withFingering: fgBox.checked }, modalEls);
+          withJianpu: jpBox.checked, jianpuSize: +jpSize.value, withFingering: fgBox.checked,
+          fingeringSize: +fgSize.value }, modalEls);
+      } else if (format === 'audio') {
+        try { localStorage.setItem('livechord_export_audio_balance', balRange.value); } catch (_) {}
+        close();
+        _exportScoreAudio({ score, title: opts.title, balanceDb: +balRange.value });
       } else if (format === 'pdf') {
         _exportPdf(callOpts, modalEls);
       } else {

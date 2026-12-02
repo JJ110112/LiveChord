@@ -213,6 +213,8 @@ from omr_api import router as omr_router  # noqa: E402
 app.include_router(omr_router)
 from sync_api import router as sync_router  # noqa: E402
 app.include_router(sync_router)
+from score_audio_api import router as score_audio_router  # noqa: E402
+app.include_router(score_audio_router)
 if demo_router is not None:
     app.include_router(demo_router)
 
