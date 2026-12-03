@@ -2098,6 +2098,7 @@
 
     // ribbonElements keeps normal index order for updateActiveChord
     ribbonElements = items.map(it => it.item);
+    _applyBarGrid(chords);
 
     // Scroll to top on fresh load — DOM is now time-ascending (earliest first)
     // so chord 0 lives at the top of the scroll area. Previously scrolled to
@@ -2110,6 +2111,87 @@
         });
       }
     }
+  }
+
+  // ---- Bar grid: Chordify-style "4 bars per row" for the grid modes ----
+  // Places every card on a fixed grid of 4 bars × beats-per-bar columns via
+  // CSS variables (--bg-row / --bg-col / --bg-span). CSS only consumes them
+  // in overview / ribbon-wide on screens wider than a phone, so the stacked
+  // ribbon and the phone grid ignore them. A chord that runs past the end of
+  // a row is clipped there; the next row then opens with empty beats until
+  // the next chord, like Chordify's blank cells. Needs beats[] + downbeats[]
+  // (served downbeats are already cleaned of half-bar runs); otherwise the
+  // track keeps the normal wrap layout.
+  function _applyBarGrid(chords) {
+    const track = unifiedRibbonTrack;
+    track.classList.remove("bar-grid");
+    const beats = chordData && Array.isArray(chordData.beats) ? chordData.beats : [];
+    const dbs = chordData && Array.isArray(chordData.downbeats) ? chordData.downbeats : [];
+    if (beats.length < 8 || dbs.length < 2 || !chords.length) return;
+    const gaps = beats.slice(1).map((b, i) => b - beats[i]).filter(g => g > 0).sort((a, b) => a - b);
+    const beatGap = gaps[Math.floor(gaps.length / 2)];
+    if (!(beatGap > 0)) return;
+    const beatIdx = (t) => {
+      if (t <= beats[0]) return Math.round((t - beats[0]) / beatGap);
+      const last = beats.length - 1;
+      if (t >= beats[last]) return last + Math.round((t - beats[last]) / beatGap);
+      let lo = 0, hi = last;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
+      return (t - beats[lo] <= beats[hi] - t) ? lo : hi;
+    };
+    const dbIdx = [];
+    for (const d of dbs) { const k = beatIdx(d); if (!dbIdx.length || k > dbIdx[dbIdx.length - 1]) dbIdx.push(k); }
+    if (dbIdx.length < 2) return;
+    const barGaps = dbIdx.slice(1).map((k, i) => k - dbIdx[i]).sort((a, b) => a - b);
+    const bpb = barGaps[Math.floor(barGaps.length / 2)];
+    if (!(bpb >= 2 && bpb <= 12)) return;
+    // Bar starts in beat-index units: fill bars the tracker skipped, extend
+    // backwards over a pickup and forwards past the last downbeat.
+    const firstBeat = Math.min(beatIdx(chords[0].time), dbIdx[0]);
+    const lastC = chords[chords.length - 1];
+    const lastBeat = beatIdx(lastC.end || (lastC.time + bpb * beatGap));
+    const bars = [];
+    for (let s = dbIdx[0] - bpb * Math.ceil((dbIdx[0] - firstBeat) / bpb); s < dbIdx[0]; s += bpb) bars.push(s);
+    for (let i = 0; i < dbIdx.length; i++) {
+      bars.push(dbIdx[i]);
+      const next = i + 1 < dbIdx.length ? dbIdx[i + 1] : null;
+      if (next !== null) {
+        const n = Math.round((next - dbIdx[i]) / bpb);
+        for (let k = 1; k < n; k++) bars.push(dbIdx[i] + Math.round(k * (next - dbIdx[i]) / n));
+      } else {
+        for (let s = dbIdx[i] + bpb; s <= lastBeat; s += bpb) bars.push(s);
+      }
+    }
+    const slotOf = (t) => {
+      const bi = beatIdx(t);
+      let lo = 0, hi = bars.length - 1;
+      if (bi <= bars[0]) return 0;
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if (bars[m] <= bi) lo = m; else hi = m; }
+      const bar = bars[hi] <= bi ? hi : lo;
+      return bar * bpb + Math.min(bpb - 1, bi - bars[bar]);
+    };
+    const slots = [];
+    for (let i = 0; i < chords.length; i++) {
+      let s = slotOf(chords[i].time);
+      if (i > 0 && s <= slots[i - 1]) s = slots[i - 1] + 1;
+      slots.push(s);
+    }
+    const endSlot = Math.max(slots[slots.length - 1] + 1, slotOf(lastC.end || (lastC.time + bpb * beatGap)));
+    const rowSlots = 4 * bpb;
+    const base = Math.floor(slots[0] / bpb) * bpb;
+    ribbonElements.forEach((el) => {
+      const i = Number(el.dataset.idx);
+      if (!(i >= 0 && i < slots.length)) return;
+      const rel = slots[i] - base;
+      const col = rel % rowSlots;
+      const span = Math.max(1, Math.min((i + 1 < slots.length ? slots[i + 1] : endSlot) - slots[i], rowSlots - col));
+      el.style.setProperty("--bg-row", String(Math.floor(rel / rowSlots) + 1));
+      el.style.setProperty("--bg-col", String(col + 1));
+      el.style.setProperty("--bg-span", String(span));
+    });
+    track.style.setProperty("--bg-cols", String(rowSlots));
+    track.style.setProperty("--bg-bpb", String(bpb));
+    track.classList.add("bar-grid");
   }
 
   // ---- Resize Handle (drag to resize chord ribbon panel) ----

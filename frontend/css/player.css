@@ -3462,6 +3462,67 @@ body.no-score #scoreLayer { display: none !important; }
     border-radius: 2px;
   }
 }
+/* Bar grid (總覽 / full-width ribbon, wider than a phone): 4 bars per row,
+   one column per beat, positions from player.js _applyBarGrid. Bar lines
+   are the track background — one solid rule per bar, a faint rule per beat —
+   so they stay continuous over empty (held-chord) cells like Chordify. */
+@media (min-width: 641px) {
+  .chord-ribbon-panel.overview-mode .ribbon-v-track.bar-grid,
+  .chord-ribbon-panel.ribbon-wide .ribbon-v-track.bar-grid {
+    display: grid;
+    grid-template-columns: repeat(var(--bg-cols, 16), minmax(0, 1fr));
+    grid-auto-rows: auto;
+    column-gap: 0;
+    row-gap: 8px;
+    background-image:
+      linear-gradient(to right, var(--lc-bar-line, rgba(255,255,255,0.45)) 0 3px, transparent 3px),
+      linear-gradient(to right, var(--lc-beat-line, rgba(255,255,255,0.07)) 0 1px, transparent 1px);
+    background-size: 25% 100%, calc(100% / var(--bg-cols, 16)) 100%;
+    background-repeat: repeat;
+    background-origin: content-box;
+    background-clip: content-box;
+    border-right: 3px solid transparent;
+  }
+  .ribbon-v-track.bar-grid > .rv-item {
+    grid-row: var(--bg-row, auto);
+    grid-column: var(--bg-col, auto) / span var(--bg-span, 1);
+    width: auto !important;
+    min-width: 0;
+    margin: 0 3px 0 6px;
+    overflow: hidden;
+  }
+  .ribbon-v-track.bar-grid > .rv-item::before { display: none !important; }
+  /* One-beat cells are narrow (≈ 45 px at a 50/50 split): trim padding so
+     a slash chord like C7/E still fits instead of being cut. */
+  .ribbon-v-track.bar-grid > .rv-item {
+    padding-left: 2px;
+    padding-right: 2px;
+  }
+  .ribbon-v-track.bar-grid > .rv-item .rv-chord-name {
+    max-width: 100%;
+    padding-left: 2px;
+    padding-right: 2px;
+    overflow-wrap: anywhere;
+    letter-spacing: -0.3px;
+  }
+  /* One-beat cells: chord name only, so a passing chord doesn't stretch
+     the whole row with a wrapped name + mini piano. */
+  .ribbon-v-track.bar-grid > .rv-item { container-type: inline-size; }
+  @container (max-width: 64px) {
+    .rv-item .rv-jianpu,
+    .rv-item canvas { display: none; }
+    /* beats .rv-item.chord-short .rv-chord-name (1-beat cards are short) */
+    .ribbon-v-track.bar-grid > .rv-item .rv-chord-name {
+      font-size: 11px;
+      letter-spacing: -0.5px;
+      white-space: nowrap;
+      overflow-wrap: normal;
+      padding-left: 0;
+      padding-right: 0;
+    }
+  }
+}
+
 /* Bar line inside a chord that lasts more than one bar (between beat dots). */
 .rv-beats .rv-bar-tick {
   flex: 0 0 auto;
@@ -3475,6 +3536,7 @@ body.no-score #scoreLayer { display: none !important; }
 :root[data-theme="light"], :root[data-theme="sakura"],
 :root[data-theme="sunny"], :root[data-theme="sky"] {
   --lc-bar-line: rgba(0,0,0,0.35);
+  --lc-beat-line: rgba(0,0,0,0.07);
 }
 /* Short chord — visual degrade (passing chord / syncopation).
   Keep chord-name size consistent across durations. On mobile/tablet,
