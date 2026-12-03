@@ -3423,6 +3423,59 @@ body.no-score #scoreLayer { display: none !important; }
 .rv-item.chord-at-downbeat:not(.active) {
   border-left-color: rgba(0, 255, 204, 0.55);
 }
+/* Chordify-style bar line: a solid gray rule where a bar begins. Drawn as a
+   pseudo-element so it never fights the state borders (active / upcoming /
+   phrase colour). Desktop vertical ribbon stacks cards → horizontal rule on
+   top; row / grid layouts (wide, overview, phone) → vertical rule on the left.
+   Cards that start mid-bar get no rule, so syncopated changes stand out. */
+.rv-item.chord-at-downbeat::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: var(--lc-bar-line, rgba(255,255,255,0.45));
+  pointer-events: none;
+  z-index: 1;
+}
+.rv-item.chord-at-downbeat[data-phrase-start="true"]::before { display: none; }
+.chord-ribbon-panel.ribbon-wide .rv-item.chord-at-downbeat::before,
+.chord-ribbon-panel.overview-mode .rv-item.chord-at-downbeat::before {
+  display: block;
+  right: auto;
+  top: 4px;
+  bottom: 4px;
+  width: 4px;
+  height: auto;
+  border-radius: 2px;
+}
+@media (max-width: 640px) {
+  .rv-item.chord-at-downbeat::before,
+  .rv-item.chord-at-downbeat[data-phrase-start="true"]::before {
+    display: block;
+    right: auto;
+    top: 4px;
+    bottom: 4px;
+    width: 4px;
+    height: auto;
+    border-radius: 2px;
+  }
+}
+/* Bar line inside a chord that lasts more than one bar (between beat dots). */
+.rv-beats .rv-bar-tick {
+  flex: 0 0 auto;
+  align-self: stretch;
+  width: 2px;
+  min-height: max(8px, calc(12px * var(--ribbon-scale, 1)));
+  margin: 0 max(1px, calc(3px * var(--ribbon-scale, 1)));
+  border-radius: 1px;
+  background: var(--lc-bar-line, rgba(255,255,255,0.45));
+}
+:root[data-theme="light"], :root[data-theme="sakura"],
+:root[data-theme="sunny"], :root[data-theme="sky"] {
+  --lc-bar-line: rgba(0,0,0,0.35);
+}
 /* Short chord — visual degrade (passing chord / syncopation).
   Keep chord-name size consistent across durations. On mobile/tablet,
   short (1-2 beat) chords were shrinking and hurting readability. */

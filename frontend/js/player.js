@@ -2053,7 +2053,13 @@
           // times (not cardDur fraction × dotCount), so the dot pulses at the
           // tracker beat rate even when dot count diverges from elapsed beats.
           const beatAttr = d.beatInBar && !simpleTripleMeter ? ` data-beat="${d.beatInBar}"` : "";
-          dotHtml += `<span class="${cls}" data-time="${d.t.toFixed(4)}"${beatAttr}></span>`;
+          // Bar line inside a chord that spans several bars. 6/8 uses
+          // startsBar because isDownbeat also fires on the half-bar pulse
+          // (dot 3); other meters trust the tracker downbeats.
+          if (b > 0 && (compoundSixEight ? d.startsBar : d.isDownbeat)) {
+              dotHtml += `<span class="rv-bar-tick" aria-hidden="true"></span>`;
+          }
+          dotHtml +=`<span class="${cls}" data-time="${d.t.toFixed(4)}"${beatAttr}></span>`;
       }
       beatsEl.innerHTML = dotHtml;
           item.insertBefore(beatsEl, nameEl);
