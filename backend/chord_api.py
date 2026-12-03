@@ -40,6 +40,7 @@ from bar_phase_corrector import maybe_correct_for_serve as maybe_phase_correct_f
 from meter_regularizer import maybe_regularize_for_serve
 from beat_density_regularizer import maybe_regularize_density_for_serve
 from half_bar_downbeat_cleaner import maybe_clean_for_serve as maybe_clean_half_bars_for_serve
+from beat4_anticipation_snap import maybe_snap_beat4_for_serve
 from chord_quality_smoother import maybe_smooth_for_serve
 from section_consensus import load_human_sections, maybe_consensus_for_serve
 from key_relative import maybe_fix_relative_key_for_serve
@@ -440,6 +441,7 @@ def apply_serve_pipeline(data: dict, official_file: Path, path: str = "", userna
     maybe_regularize_for_serve(data)
     maybe_regularize_density_for_serve(data)
     maybe_clean_half_bars_for_serve(data)
+    maybe_snap_beat4_for_serve(data)
     maybe_noise_filter_for_serve(data)
     maybe_smooth_for_serve(data)
     if path and username:
@@ -484,6 +486,7 @@ async def get_chords(path: str = Query(...), version: str = Query(None),
     data["current_version"] = "official" if is_fallback or not version else version
     if _suppress_stale_legacy_timeline_for_serve(data, path):
         return data
+    official_times = data.get("_official_chord_times")  # density step pops it; beat-4 snap needs it
     maybe_fix_relative_key_for_serve(data)   # Ab major vs Fm: pick the tonic by cadences/endings
     maybe_apply_structural_bpm_correction_for_serve(data)
     maybe_phase_correct_for_serve(data) # rewrite irregular downbeats[] to regular grid
@@ -492,6 +495,7 @@ async def get_chords(path: str = Query(...), version: str = Query(None),
     maybe_regularize_for_serve(data)    # 6/8 & 3/4: clean bars, fix phase, even beats, snap chord edges
     maybe_regularize_density_for_serve(data)  # 4/4: tracker flips eighth/quarter pulse → one quarter-note grid
     maybe_clean_half_bars_for_serve(data)     # 4/4: runs of 2-beat "bars" → one 4-beat bar
+    maybe_snap_beat4_for_serve(data, official_times)  # 4/4: early beat-4 changes → bar line
     maybe_noise_filter_for_serve(data)  # absorb 1-beat noise tails
     maybe_smooth_for_serve(data)        # Fm → Fm6 → Fm extension flicker → Fm
     if username:                        # same harmony renamed across human-labelled verses → majority name
@@ -521,6 +525,7 @@ async def get_chords_by_hash(hash: str = Query(..., min_length=8, max_length=16)
     maybe_regularize_for_serve(data)
     maybe_regularize_density_for_serve(data)
     maybe_clean_half_bars_for_serve(data)
+    maybe_snap_beat4_for_serve(data)
     maybe_noise_filter_for_serve(data)
     maybe_smooth_for_serve(data)
     maybe_extend_tail_for_serve(data)
