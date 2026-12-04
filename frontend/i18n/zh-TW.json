@@ -1026,8 +1026,6 @@
   "player.rh_content.title": "右手內容：{mode}（點擊切換）",
   "player.scale.enlarge": "放大",
   "player.scale.overview_label": "☰ 總覽",
-  "player.score.opt_jianpu": "簡譜",
-  "player.score.opt_jianpu_title": "在音符旁標示簡譜數字（依「簡譜」設定：固定 C 或首調）",
   "player.scale.simplify_label": "簡化",
   "player.scale.simplify_title": "簡化和弦：只顯示三和弦（去掉七和弦、延伸音與分割低音），適合初學練習",
   "player.scale.overview_title": "切換總覽模式",

@@ -6860,6 +6860,7 @@
       _syncJianpuModeBtn();
       buildChordDOM();
       updateActiveChord(audio.currentTime || -1, true);
+      _scoreRedraw();
     });
   }
   _syncJianpuModeBtn();
@@ -6871,6 +6872,7 @@
       _showJianpu = !_showJianpu;
       try { localStorage.setItem("livechord_show_jianpu", _showJianpu ? "true" : "false"); } catch (_) {}
       _applyJianpuVisibility();
+      _scoreRedraw();
     });
   }
   _applyJianpuVisibility();
@@ -7597,22 +7599,10 @@
     }, 260);
   }
 
-  // 五線譜 簡譜 toggle (score-layer corner button), persisted per device.
-  // Finger numbers on the score follow the main 指法 switch (showFingering).
+  // Score annotations follow the main switches: 簡譜 digits = Tools 簡譜
+  // (_showJianpu, fixed C / 首調 per _jianpuMovable), finger numbers = 指法
+  // (showFingering).
   const _SCORE_JP = ["1", "♯1", "2", "♭3", "3", "4", "♯4", "5", "♭6", "6", "♭7", "7"];
-  let _scoreShowJianpu = localStorage.getItem("livechord_score_jianpu") === "true";
-  [["btnScoreJianpu", "livechord_score_jianpu", () => _scoreShowJianpu, (v) => { _scoreShowJianpu = v; }]]
-    .forEach(([id, storeKey, get, set]) => {
-      const btn = document.getElementById(id);
-      if (!btn) return;
-      btn.classList.toggle("active", get());
-      btn.addEventListener("click", () => {
-        set(!get());
-        localStorage.setItem(storeKey, String(get()));
-        btn.classList.toggle("active", get());
-        _scoreRedraw();
-      });
-    });
 
   function _scoreRedraw(currentTime) {
     if (!_scoreLayerEl) return;
@@ -7655,7 +7645,7 @@
       barLines: (chordData && Array.isArray(chordData.downbeats)) ? chordData.downbeats : [],
       rhNotes: rh,
       lhNotes: lh,
-      jianpu: _scoreShowJianpu ? (midi) => _SCORE_JP[((midi - jpTonic) % 12 + 12) % 12] : null,
+      jianpu: _showJianpu ? (midi) => _SCORE_JP[((midi - jpTonic) % 12 + 12) % 12] : null,
       fingering: showFingering,   // the main 指法 switch, for both hands
     });
     _scoreRenderChordRow(range, _scoreChordsInRange(range));

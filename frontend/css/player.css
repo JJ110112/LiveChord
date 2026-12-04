@@ -4833,27 +4833,3 @@ body.no-score #scoreLayer { display: none !important; }
 /* 簡化和弦模式：不顯示即興提示的轉位低音 /B */
 body.simple-chords .rv-bass-hint { display: none; }
 
-/* 五線譜上的 簡譜 / 指法 開關（右上角，只在樂譜顯示時出現） */
-.score-opts {
-  position: absolute;
-  top: 2px; right: 6px;
-  z-index: 3;
-  display: flex;
-  gap: 4px;
-}
-.score-opt {
-  font: 600 11px "Inter", system-ui, sans-serif;
-  line-height: 1;
-  padding: 3px 7px;
-  border-radius: 10px;
-  border: 1px solid rgba(0,0,0,0.25);
-  background: rgba(255,255,255,0.9);
-  color: #555;
-  cursor: pointer;
-  touch-action: manipulation;
-}
-.score-opt.active {
-  background: #0277bd;
-  border-color: #0277bd;
-  color: #fff;
-}

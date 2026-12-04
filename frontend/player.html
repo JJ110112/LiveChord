@@ -16,13 +16,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/player.css?v=187">
+  <link rel="stylesheet" href="/css/player.css?v=188">
   <link rel="stylesheet" href="/css/tutorial.css?v=1">
   <!-- Phase A: shared auth + fetch wrapper (see frontend/js/auth.js). Must
        load before any /api/ call so anon X-Anon-Id is injected from the
        first request. Replaces the inline blind-redirect block. -->
   <script src="/js/auth.js?v=7"></script>
-  <script src="/js/i18n.js?v=90"></script>
+  <script src="/js/i18n.js?v=91"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -140,12 +140,6 @@
             <!-- VexFlow renders its <svg> inside #scoreStage on demand. -->
             <div class="score-stage" id="scoreStage"></div>
             <div class="score-cursor" id="scoreCursor"></div>
-            <!-- On-score display toggles (like the 五線譜 export options). -->
-            <div class="score-opts">
-              <button id="btnScoreJianpu" class="score-opt" type="button"
-                      data-i18n-attr="title=player.score.opt_jianpu_title" title="Jianpu numbers on the notes"
-                      data-i18n="player.score.opt_jianpu">Jianpu</button>
-            </div>
           </div>
           <canvas id="waterfallCanvas" class="waterfall-canvas"></canvas>
           <canvas id="piano88Canvas"></canvas>
@@ -1055,7 +1049,7 @@
 <script src="/js/scale-lab.js?v=5"></script>
 <script src="/js/improv-hints.js?v=3"></script>
 <script src="/js/chord-speech.js?v=6"></script>
-<script src="/js/player.js?v=425"></script>
+<script src="/js/player.js?v=426"></script>
 <script>
   // Toolbar gear theme picker — mirrors the homepage gear handler so the
   // user's theme choice is honored on either entry point. Active state on

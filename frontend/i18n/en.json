@@ -1026,8 +1026,6 @@
   "player.rh_content.title": "RH content: {mode} (click to cycle)",
   "player.scale.enlarge": "Enlarge",
   "player.scale.overview_label": "≡ Overview",
-  "player.score.opt_jianpu": "Jianpu",
-  "player.score.opt_jianpu_title": "Jianpu digits on the notes (follows the 簡譜 setting: fixed C or movable do)",
   "player.scale.simplify_label": "Simple",
   "player.scale.simplify_title": "Simple chords: triads only (no 7ths, extensions or slash bass)",
   "player.scale.overview_title": "Toggle overview",
