@@ -257,7 +257,8 @@
     if (!window.ImprovHints || !chordData || !Array.isArray(chordData.chords)) return null;
     const shift = transpose - capo;
     const key = [chordData.chords.length, shift, melodyData ? melodyData.length : 0,
-      Object.keys(chordCache).length, _melodyTrusted ? 1 : 0].join("|");
+      Object.keys(chordCache).length, _melodyTrusted ? 1 : 0,
+      _simplifyChords ? 1 : 0].join("|");   // 簡化 changes the chords (_displayChords)
     if (_improvCache.model && _improvCache.key === key
         && _improvCache.chordsRef === chordData.chords && _improvCache.melodyRef === melodyData) {
       return _improvCache.model;
@@ -10015,6 +10016,7 @@
       sound: _resolveActiveSoundId(),
       hand: activeHand,
       rh: rhContentMode,
+      simple: _simplifyChords,         // 簡化 changes the accompaniment the speaker plays
       speed: SPEEDS[speedIdx] || 1,   // the button; the speaker's audio follows `rate`
       loop: loopMode,
     };
@@ -10133,6 +10135,11 @@
     }
     if (typeof window._lcHandToggleUI === "function") window._lcHandToggleUI();
     if (typeof window._lcPracticeModeUI === "function") window._lcPracticeModeUI();
+    // 簡化: same path as the speaker's own button (cards, panels, accompaniment).
+    if (typeof st.simple === "boolean" && st.simple !== _simplifyChords) {
+      const b = $("#btnSimplifyChords");
+      if (b) b.click();
+    }
     if ((st.style && st.style !== teachStyle) || (st.level && st.level !== teachLevel)) {
       teachStyle = st.style || teachStyle;
       teachLevel = st.level || teachLevel;
