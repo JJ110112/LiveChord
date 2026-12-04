@@ -4268,11 +4268,12 @@
 
       // Show finger numbers for all mapped notes
       if (evt.finger) {
-        // Waterfall intentionally does NOT render finger numbers — the falling
-        // bars get cluttered fast. Fingering is reserved for the 88-key piano
-        // area below (see `fingeringMap` at ~line 1504), where 1-2 numbers at
-        // the active moment are readable.
-        let showF = false;
+        // Accompaniment bars stay without numbers (chords + arpeggios get
+        // cluttered fast — the 88-key area shows those). Melody bars are one
+        // note at a time, so with 指法 on they carry their finger, read as
+        // the note falls in (user request 2026-12). Bars too short for a digit
+        // are skipped.
+        let showF = showFingering && evt.voice_lane === "rh_melody" && noteH >= 14;
         const lastF = isLeft ? lhLastF : rhLastF;
         
         if (showF) {
