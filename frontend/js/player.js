@@ -10298,6 +10298,13 @@
   if (btnDownloadMidi) {
       btnDownloadMidi.addEventListener("click", () => {
           if (window.MidiExporter && accData) {
+              // 簡化 just toggled and the matching accompaniment is not loaded yet:
+              // fetch it instead of exporting the other chords' notes.
+              if (!!accData._simple !== _simplifyChords) {
+                  _loadAccompaniment();
+                  showToast(_t("toast.midi.regenerating"));
+                  return;
+              }
               const rTitle = document.title.replace(/ — LiveChord$/, "") || trackPath.split("/").pop().replace(/\.\w+$/, "") || "Track";
               // Export matches what the user is practicing: gate left by activeHand,
               // right by activeHand AND rhContentMode (via _resolveRhEvents()).
@@ -10307,7 +10314,8 @@
               const rightEvents = isRightActive ? _resolveRhEvents() : [];
               try {
                   window.MidiExporter.exportMidi(accData, rTitle, teachStyle, teachLevel, {
-                      leftEvents, rightEvents, modeSuffix: _practiceModeSuffix(),
+                      leftEvents, rightEvents,
+                      modeSuffix: [_practiceModeSuffix(), accData.simplified ? "簡化" : ""].filter(Boolean).join("_"),
                   });
                   showToast(_t("toast.midi.downloaded"));
               } catch (err) {

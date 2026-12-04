@@ -1351,6 +1351,7 @@
   "toast.midi.downloaded": "✅ MIDI 已下載至預設下載目錄",
   "toast.midi.export_failed": "MIDI 匯出失敗: {err}",
   "toast.midi.no_acc_data": "尚無伴奏資料可下載",
+  "toast.midi.regenerating": "正在依簡化重新產生伴奏，稍後再匯出一次",
   "toast.practice.mode": "練習模式：{label}",
   "toast.rate.cleared": "已收回評分",
   "toast.rate.failed": "評分失敗",
