@@ -7484,12 +7484,11 @@
     const acc = accData || {};
     if (rhContentMode === "mel" && Array.isArray(melodyData) && melodyData.length) {
       // Melody is {start, end, midi, ...}. Normalize to {time, duration, pitch}.
-      let rh = melodyData
+      const rh = melodyData
         .filter(m => Number.isFinite(+m.midi) && +m.midi > 0)
         .map(_melodyNoteEvent);
-      // Melody fingers follow the main 指法 switch (like keyboard + waterfall).
-      if (!showFingering) rh = rh.map(n => (n.finger ? Object.assign({}, n, { finger: null }) : n));
-      else if (_scoreShowFingering) _ensureMelodyFingers();
+      // Score fingering follows the main 指法 switch (like keyboard + waterfall).
+      if (showFingering) _ensureMelodyFingers();
       return { rh, lh: acc.left_hand || [] };
     }
     return { rh: acc.right_hand || [], lh: acc.left_hand || [] };
@@ -7598,12 +7597,11 @@
     }, 260);
   }
 
-  // 五線譜 display toggles (score-layer corner buttons), persisted per device.
+  // 五線譜 簡譜 toggle (score-layer corner button), persisted per device.
+  // Finger numbers on the score follow the main 指法 switch (showFingering).
   const _SCORE_JP = ["1", "♯1", "2", "♭3", "3", "4", "♯4", "5", "♭6", "6", "♭7", "7"];
   let _scoreShowJianpu = localStorage.getItem("livechord_score_jianpu") === "true";
-  let _scoreShowFingering = localStorage.getItem("livechord_score_fingering") === "true";
-  [["btnScoreJianpu", "livechord_score_jianpu", () => _scoreShowJianpu, (v) => { _scoreShowJianpu = v; }],
-   ["btnScoreFingering", "livechord_score_fingering", () => _scoreShowFingering, (v) => { _scoreShowFingering = v; }]]
+  [["btnScoreJianpu", "livechord_score_jianpu", () => _scoreShowJianpu, (v) => { _scoreShowJianpu = v; }]]
     .forEach(([id, storeKey, get, set]) => {
       const btn = document.getElementById(id);
       if (!btn) return;
@@ -7658,7 +7656,7 @@
       rhNotes: rh,
       lhNotes: lh,
       jianpu: _scoreShowJianpu ? (midi) => _SCORE_JP[((midi - jpTonic) % 12 + 12) % 12] : null,
-      fingering: _scoreShowFingering,
+      fingering: showFingering,   // the main 指法 switch, for both hands
     });
     _scoreRenderChordRow(range, _scoreChordsInRange(range));
     // Cursor: position to current play time immediately (not 0), then force
