@@ -30,7 +30,7 @@ import bisect
 import re
 from typing import Dict, List, Optional, Tuple
 
-from chord_table import get_chord_notes, parse_chord, root_to_semitone
+from chord_table import CHORD_INTERVALS, get_chord_notes, parse_chord, root_to_semitone
 from sheet_chords import parse_chord_token
 
 _REST = {"n", "x", "nc", "n.c.", "rest", "𝄽"}
@@ -60,8 +60,13 @@ def _norm_chord(tok: str) -> Optional[str]:
     name = parse_chord_token(t)
     if name:
         return name
-    root, quality, _ = parse_chord(t)      # fall back to the chord table spellings
-    if root and quality is not None and get_chord_notes(t):
+    # Fall back to the chord table's own suffixes — but only a real one:
+    # parse_chord lower-cases the root and get_chord_notes defaults unknown
+    # suffixes to major, so "da" / "biseuthae" (lyrics) used to pass as D / B.
+    if not t[:1] in "ABCDEFG":
+        return None
+    root, quality, bass = parse_chord(t)
+    if root and quality in CHORD_INTERVALS and (bass is None or re.fullmatch(r"[A-G][#b]?", bass)):
         return t
     return None
 

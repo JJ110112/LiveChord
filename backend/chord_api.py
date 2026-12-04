@@ -676,6 +676,59 @@ def import_chord_chart(req: ChartImportRequest, username: str = Depends(get_curr
     return {"ok": True, "hash": h, **res}
 
 
+_SHEET_IMG_TYPES = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/bmp": ".bmp"}
+_SHEET_IMG_MAX = 12 * 1024 * 1024
+
+
+@router.post("/sheet-ocr")
+def sheet_ocr_upload(file: UploadFile = File(...), username: str = Depends(get_current_user)):
+    """Enqueue OCR of a lead-sheet screenshot; poll /sheet-ocr/status."""
+    import tempfile
+    from sheet_ocr_queue import enqueue
+    ext = _SHEET_IMG_TYPES.get((file.content_type or "").lower())
+    if not ext:
+        raise HTTPException(status_code=400, detail="請選擇圖片檔（PNG / JPG / WEBP）")
+    data = file.file.read(_SHEET_IMG_MAX + 1)
+    if len(data) > _SHEET_IMG_MAX:
+        raise HTTPException(status_code=413, detail="圖片太大（上限 12 MB）")
+    d = Path(tempfile.gettempdir()) / "livechord_sheet_ocr"
+    d.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(suffix=ext, dir=d)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return {"ok": True, "job": enqueue(tmp)}
+
+
+@router.get("/sheet-ocr/status")
+def sheet_ocr_status(job: str = Query(..., min_length=6, max_length=32),
+                     username: str = Depends(get_current_user)):
+    from sheet_ocr_queue import get_status
+    rec = get_status(job)
+    return {"job": job, **(rec or {"status": "not_found"})}
+
+
+class SheetSectionsRequest(BaseModel):
+    text: str
+    chords: list = []
+
+
+@router.post("/sections/import-sheet")
+def import_sheet_sections(req: SheetSectionsRequest, username: str = Depends(get_current_user)):
+    """Preview: lead-sheet text ([Verse 1] + chord lines) aligned to the chord
+    timeline the player shows (sent by the client). Writes nothing — the
+    player saves the result through /api/ai/sections/feedback."""
+    from lead_sheet_import import align_sections, parse_sheet
+    secs = parse_sheet(req.text)
+    if not secs:
+        raise HTTPException(status_code=400, detail="找不到段落與和弦（需要 [Verse] 之類的段落標題與和弦行）")
+    try:
+        res = align_sections(secs, req.chords)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    res["parsed"] = [{"label": s["label"], "type": s["type"], "chords": s["chords"]} for s in secs]
+    return {"ok": True, **res}
+
+
 @router.post("/chords")
 async def save_chords(sheet: ChordSheet, username: str = Depends(get_current_user)):
     """儲存和弦譜至個人專屬空間。

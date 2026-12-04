@@ -6940,6 +6940,148 @@
   const btnImportChart = document.getElementById("btnImportChart");
   if (btnImportChart) btnImportChart.addEventListener("click", _openChartImport);
 
+  // ===== 匯入樂句表 — lead-sheet image / text → phrase sections =====
+  // Image → POST /api/sheet-ocr (background OCR, polled) → editable text →
+  // POST /api/sections/import-sheet (aligned to the chords shown now) →
+  // 套用 saves via /api/ai/sections/feedback like a hand edit.
+  function _openSheetSectionsImport() {
+    if (!trackPath) { showToast(_t("player.chart_import.no_path"), 2500); return; }
+    if (!chordData || !(chordData.chords || []).length) { showToast(_t("player.sheet_import.no_chords"), 2500); return; }
+    if (document.querySelector(".sheet-import-dialog")) return;
+    const bd = document.createElement("div");
+    bd.className = "sheet-import-dialog chart-import-dialog lc-modal-backdrop";
+    bd.innerHTML = `
+      <div class="lc-modal" role="dialog" aria-modal="true">
+        <button class="lc-close" type="button" aria-label="close">&times;</button>
+        <div class="lc-title">${_t("player.sheet_import.title")}</div>
+        <div class="lc-subtitle">${_t("player.sheet_import.subtitle")}</div>
+        <div class="ci-row">
+          <button class="tb-popup-btn si-pick" type="button">${_t("player.sheet_import.pick_image")}</button>
+          <input class="si-file" type="file" accept="image/png,image/jpeg,image/webp,image/bmp" hidden>
+          <span class="si-ocr-status ci-help"></span>
+        </div>
+        <textarea class="ci-text" rows="12" spellcheck="false" placeholder="[Verse 1]&#10;C#m9  F#13  BM7&#10;(lyrics lines are ignored)&#10;&#10;[Chorus]&#10;C#/D#  D#/G  G#M7"></textarea>
+        <div class="ci-result" aria-live="polite"></div>
+        <div class="lc-modal-actions">
+          <button class="tb-popup-btn ci-cancel" type="button">${_t("player.chart_import.cancel")}</button>
+          <button class="tb-popup-btn ci-preview" type="button">${_t("player.chart_import.preview")}</button>
+          <button class="tb-popup-btn active ci-apply" type="button" disabled>${_t("player.chart_import.apply")}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bd);
+    const $q = (sel) => bd.querySelector(sel);
+    const ta = $q(".ci-text"), out = $q(".ci-result"), btnApply = $q(".ci-apply"), st = $q(".si-ocr-status");
+    const storeKey = `livechord_sheet_import:${trackPath}`;
+    try { ta.value = localStorage.getItem(storeKey) || ""; } catch (_) {}
+    let preview = null, closed = false;
+    const close = () => { closed = true; bd.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    bd.addEventListener("click", (e) => { if (e.target === bd) close(); });
+    $q(".lc-close").addEventListener("click", close);
+    $q(".ci-cancel").addEventListener("click", close);
+    ta.addEventListener("input", () => { preview = null; btnApply.disabled = true; });
+    const fail = (msg) => { out.className = "ci-result ci-error"; out.textContent = _t("player.chart_import.failed", { err: msg }); };
+
+    $q(".si-pick").addEventListener("click", () => $q(".si-file").click());
+    $q(".si-file").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      st.className = "si-ocr-status ci-help";
+      st.textContent = _t("player.sheet_import.ocr_running");
+      try {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/sheet-ocr", { method: "POST", body: fd, credentials: "same-origin" });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `${res.status}`);
+        const t0 = Date.now();
+        while (!closed && Date.now() - t0 < 200000) {
+          await new Promise((r) => setTimeout(r, 2500));
+          const sr = await fetch(`/api/sheet-ocr/status?job=${encodeURIComponent(data.job)}`, { credentials: "same-origin" });
+          const sd = await sr.json().catch(() => ({}));
+          if (sd.status === "done") {
+            ta.value = sd.text || "";
+            preview = null; btnApply.disabled = true;
+            st.textContent = _t("player.sheet_import.ocr_done");
+            return;
+          }
+          if (sd.status === "error" || sd.status === "not_found") throw new Error(sd.error || sd.status);
+        }
+        if (!closed) throw new Error("timeout");
+      } catch (err) {
+        st.className = "si-ocr-status ci-error";
+        st.textContent = _t("player.sheet_import.ocr_failed", { err: err.message });
+      } finally {
+        e.target.value = "";
+      }
+    });
+
+    $q(".ci-preview").addEventListener("click", async () => {
+      try { localStorage.setItem(storeKey, ta.value); } catch (_) {}
+      out.className = "ci-result";
+      out.textContent = _t("player.chart_import.aligning");
+      try {
+        const chords = (chordData.chords || []).map((c) => ({ chord: c.chord, time: c.time, end: c.end }));
+        const res = await fetch("/api/sections/import-sheet", {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+          body: JSON.stringify({ text: ta.value, chords }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `${res.status}`);
+        preview = data;
+        const s = data.summary;
+        out.className = `ci-result ci-conf-${s.confidence}`;
+        out.innerHTML = "";
+        const line = document.createElement("div");
+        line.textContent = _t("player.sheet_import.summary", {
+          n: s.sections, match: Math.round(s.match_share * 100), conf: _t(`player.chart_import.conf_${s.confidence}`),
+        });
+        const list = document.createElement("ol");
+        list.className = "si-list";
+        for (const sec of data.sections) {
+          const li = document.createElement("li");
+          li.textContent = `${sec.label || sec.type} · ${formatTime(sec.start, "centi")} – ${formatTime(sec.end, "centi")}`
+            + (sec.chords ? `  (${sec.matched}/${sec.chords})` : "");
+          list.append(li);
+        }
+        out.append(line, list);
+        if (s.confidence === "low") {
+          const w = document.createElement("div");
+          w.className = "ci-warn";
+          w.textContent = _t("player.sheet_import.low_warn");
+          out.append(w);
+        }
+        btnApply.disabled = !data.sections.length;
+      } catch (err) {
+        preview = null; btnApply.disabled = true;
+        fail(err.message);
+      }
+    });
+
+    btnApply.addEventListener("click", async () => {
+      if (!preview) return;
+      btnApply.disabled = true;
+      try {
+        const res = await fetch("/api/ai/sections/feedback", {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+          body: JSON.stringify({ path: trackPath, sections: preview.sections.map((x) => ({ type: x.type, start: x.start, end: x.end })) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `${res.status}`);
+        showToast(_t("player.sheet_import.saved"), 1800);
+        close();
+        _loadSections(trackPath);
+      } catch (err) {
+        btnApply.disabled = false;
+        fail(err.message);
+      }
+    });
+    ta.focus();
+  }
+  const btnImportSheetSections = document.getElementById("btnImportSheetSections");
+  if (btnImportSheetSections) btnImportSheetSections.addEventListener("click", _openSheetSectionsImport);
+
   // Tools → 唸和弦: off → name ("降B 小七") → degree ("六級小", same 1 as 首調
   // jianpu). Says each chord `lead` ms before it starts so the word lands on
   // the change; repeated cards of the same chord (bar splits) are not

@@ -4802,3 +4802,5 @@ body.no-score #scoreLayer { display: none !important; }
 .chart-import-dialog .ci-conf-low, .chart-import-dialog .ci-error, .chart-import-dialog .ci-warn { color: #e05050; }
 .chart-import-dialog .ci-conf-high .ci-first, .chart-import-dialog .ci-conf-medium .ci-first,
 .chart-import-dialog .ci-conf-low .ci-first { color: var(--text-dim); }
+.chart-import-dialog .si-list { margin: 6px 0 0; padding-left: 22px; max-height: 30vh; overflow: auto; font-size: 12px; color: var(--text); }
+.chart-import-dialog .si-list li { margin: 1px 0; }
