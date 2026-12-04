@@ -7840,7 +7840,11 @@
       // Close any open Tools popup so the modal isn't covered by it.
       document.querySelectorAll(".tb-item.open").forEach(i => i.classList.remove("open"));
       window.ChordExporter.openModal({
-        chordData,
+        // 簡化 exports what the ribbon shows: triads, no slash bass, in the
+        // chord chart, both PDFs and the chord MIDI.
+        chordData: _simplifyChords
+          ? { ...chordData, chords: chordData.chords.map(c => ({ ...c, chord: simplifyChord(c.chord) })) }
+          : chordData,
         sectionData,
         chordCache,
         transpose,
