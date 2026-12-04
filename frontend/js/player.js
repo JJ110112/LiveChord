@@ -6826,6 +6826,112 @@
   _bindCardLayerToggle("btnToggleBeatDots", "livechord_show_beat_dots", "no-beat-dots", "beat_dots");
   _bindCardLayerToggle("btnToggleCardDiagram", "livechord_show_card_diagram", "no-card-diagram", "card_diagram");
 
+  // ===== 匯入和弦表 — typed bar chart → chords on the song's beat grid =====
+  // POST /api/chords/import-chart previews (writes nothing); 套用 saves via
+  // the normal user-version save, so the official BTC file stays intact.
+  function _openChartImport() {
+    if (!trackPath) { showToast(_t("player.chart_import.no_path"), 2500); return; }
+    if (document.querySelector(".chart-import-dialog")) return;
+    const bd = document.createElement("div");
+    bd.className = "chart-import-dialog lc-modal-backdrop";
+    bd.innerHTML = `
+      <div class="lc-modal" role="dialog" aria-modal="true">
+        <button class="lc-close" type="button" aria-label="close">&times;</button>
+        <div class="lc-title">${_t("player.chart_import.title")}</div>
+        <div class="lc-subtitle">${_t("player.chart_import.subtitle")}</div>
+        <textarea class="ci-text" rows="10" spellcheck="false"
+          placeholder="| Fm7 . Ebm7 . | Db . F7 . | Bbm . Eb . | Ab . Gm C7 |"></textarea>
+        <div class="ci-row">
+          <label>${_t("player.chart_import.meter")}
+            <select class="ci-bpb"><option value="4">4/4</option><option value="3">3/4</option><option value="2">2/4</option></select>
+          </label>
+          <span class="ci-help">${_t("player.chart_import.help")}</span>
+        </div>
+        <div class="ci-result" aria-live="polite"></div>
+        <div class="lc-modal-actions">
+          <button class="tb-popup-btn ci-cancel" type="button">${_t("player.chart_import.cancel")}</button>
+          <button class="tb-popup-btn ci-preview" type="button">${_t("player.chart_import.preview")}</button>
+          <button class="tb-popup-btn active ci-apply" type="button" disabled>${_t("player.chart_import.apply")}</button>
+        </div>
+      </div>`;
+    document.body.appendChild(bd);
+    const $q = (sel) => bd.querySelector(sel);
+    const ta = $q(".ci-text"), out = $q(".ci-result"), btnApply = $q(".ci-apply");
+    const storeKey = `livechord_chart_import:${trackPath}`;
+    try { ta.value = localStorage.getItem(storeKey) || ""; } catch (_) {}
+    let preview = null;
+    const close = () => { bd.remove(); document.removeEventListener("keydown", onKey); };
+    const onKey = (e) => { if (e.key === "Escape") close(); };
+    document.addEventListener("keydown", onKey);
+    bd.addEventListener("click", (e) => { if (e.target === bd) close(); });
+    $q(".lc-close").addEventListener("click", close);
+    $q(".ci-cancel").addEventListener("click", close);
+    ta.addEventListener("input", () => { preview = null; btnApply.disabled = true; });
+
+    $q(".ci-preview").addEventListener("click", async () => {
+      try { localStorage.setItem(storeKey, ta.value); } catch (_) {}
+      out.className = "ci-result";
+      out.textContent = _t("player.chart_import.aligning");
+      try {
+        const res = await fetch("/api/chords/import-chart", {
+          method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+          body: JSON.stringify({ path: trackPath, text: ta.value, beats_per_bar: Number($q(".ci-bpb").value) }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || `${res.status}`);
+        preview = data;
+        const s = data.summary;
+        const conf = _t(`player.chart_import.conf_${s.confidence}`);
+        const head = (data.chords || []).slice(0, 12)
+          .map((c) => `${formatTime(c.time, "centi")} ${c.chord}`).join(" · ");
+        out.className = `ci-result ci-conf-${s.confidence}`;
+        out.innerHTML = "";
+        const line = document.createElement("div");
+        line.textContent = _t("player.chart_import.summary", {
+          bars: s.chart_bars, chords: s.chords, match: Math.round(s.match_share * 100), conf,
+          start: formatTime(s.start || 0, "centi"), end: formatTime(s.end || 0, "centi"),
+        });
+        const first = document.createElement("div");
+        first.className = "ci-first";
+        first.textContent = head;
+        out.append(line, first);
+        if (s.confidence === "low") {
+          const w = document.createElement("div");
+          w.className = "ci-warn";
+          w.textContent = _t("player.chart_import.low_warn");
+          out.append(w);
+        }
+        btnApply.disabled = false;
+      } catch (err) {
+        preview = null; btnApply.disabled = true;
+        out.className = "ci-result ci-error";
+        out.textContent = _t("player.chart_import.failed", { err: err.message });
+      }
+    });
+
+    btnApply.addEventListener("click", async () => {
+      if (!preview || !chordData) return;
+      btnApply.disabled = true;
+      try {
+        const result = await API.saveChords({
+          path: trackPath, key: chordData.key || "", capo: capo,
+          bpm: chordData.bpm || 0, chords: _cleanChordsForSave(preview.chords),
+        });
+        const url = new URL(window.location);
+        if (result && result.version) url.searchParams.set("version", result.version);
+        showToast(_t("player.chart_import.saved"), 1500);
+        setTimeout(() => { window.location.href = url.toString(); }, 600);
+      } catch (err) {
+        btnApply.disabled = false;
+        out.className = "ci-result ci-error";
+        out.textContent = _t("player.chart_import.failed", { err: err.message });
+      }
+    });
+    ta.focus();
+  }
+  const btnImportChart = document.getElementById("btnImportChart");
+  if (btnImportChart) btnImportChart.addEventListener("click", _openChartImport);
+
   // Tools → 唸和弦: off → name ("降B 小七") → degree ("六級小", same 1 as 首調
   // jianpu). Says each chord `lead` ms before it starts so the word lands on
   // the change; repeated cards of the same chord (bar splits) are not

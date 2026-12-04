@@ -150,7 +150,15 @@ def refine_sections(sections: List[Dict], analysis: Dict, bars: Optional[List[fl
         else:
             cleaned.append(s)
 
-    meta["applied"] = bool(meta["snapped"] or meta["split"] or meta["dropped"])
+    # 4. A final section with no singing is the outro, not an interlude: the
+    #    detector labels vocal-free windows 間奏 wherever they are (180 Degree
+    #    3:35–3:48), and only the structure-first path knew the trailing gap
+    #    is 尾奏. An instrumental break is only a break if music follows it.
+    if len(cleaned) >= 2 and cleaned[-1].get("type") == "instrumental":
+        cleaned[-1] = _restyle(cleaned[-1], "outro")
+        meta["outro_relabelled"] = True
+
+    meta["applied"] = bool(meta["snapped"] or meta["split"] or meta["dropped"] or meta.get("outro_relabelled"))
     return cleaned, meta
 
 

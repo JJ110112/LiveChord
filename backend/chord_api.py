@@ -639,6 +639,37 @@ def _diff_chord_arrays(before: list, after: list, *, tol_sec: float = 0.1) -> li
     return diffs
 
 
+class ChartImportRequest(BaseModel):
+    path: str = ""
+    hash: str = ""
+    text: str
+    beats_per_bar: int = 4
+
+
+@router.post("/chords/import-chart")
+def import_chord_chart(req: ChartImportRequest, username: str = Depends(get_current_user)):
+    """Preview a typed bar chart aligned to the song's beat grid. Writes
+    nothing — the player shows the result and saves it through POST
+    /api/chords as the user's own version (so the official BTC file stays
+    intact and the diff is captured as a correction). Pure CPU, ~50 ms."""
+    from chart_import import ChartError, import_chart
+    import copy as _copy
+    h = req.hash or (song_hash(req.path) if req.path else "")
+    if not h:
+        raise HTTPException(status_code=400, detail="path or hash required")
+    official = chord_file_for(h)
+    if not official.is_file():
+        raise HTTPException(status_code=404, detail="此曲尚無和弦資料")
+    data = json.loads(official.read_text(encoding="utf-8"))
+    probe = _copy.deepcopy(data)
+    maybe_clean_half_bars_for_serve(probe)      # cleaner downbeats → better bar anchoring
+    try:
+        res = import_chart(req.text, probe, req.beats_per_bar)
+    except ChartError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return {"ok": True, "hash": h, **res}
+
+
 @router.post("/chords")
 async def save_chords(sheet: ChordSheet, username: str = Depends(get_current_user)):
     """儲存和弦譜至個人專屬空間。

@@ -4775,3 +4775,22 @@ body.no-score #scoreLayer { display: none !important; }
     z-index: 3;
   }
 }
+
+/* ===== 匯入和弦表 dialog — Type B modal (.lc-modal-backdrop + .lc-modal) ===== */
+.chart-import-dialog .lc-modal { width: min(720px, 94vw); }
+.chart-import-dialog .ci-text {
+  width: 100%; box-sizing: border-box; margin-top: 10px; resize: vertical;
+  font: 13px/1.5 ui-monospace, Consolas, monospace;
+  background: var(--lc-input-bg, rgba(0,0,0,0.25)); color: var(--text);
+  border: 1px solid var(--border, rgba(255,255,255,0.15)); border-radius: 6px; padding: 8px;
+}
+.chart-import-dialog .ci-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 8px; font-size: 12px; }
+.chart-import-dialog .ci-row select { margin-left: 6px; }
+.chart-import-dialog .ci-help { color: var(--text-dim); }
+.chart-import-dialog .ci-result { min-height: 1.4em; margin-top: 10px; font-size: 13px; color: var(--text); }
+.chart-import-dialog .ci-first { margin-top: 4px; font-size: 12px; color: var(--text-dim); word-break: break-word; }
+.chart-import-dialog .ci-conf-high { color: #4caf50; }
+.chart-import-dialog .ci-conf-medium { color: #e0a030; }
+.chart-import-dialog .ci-conf-low, .chart-import-dialog .ci-error, .chart-import-dialog .ci-warn { color: #e05050; }
+.chart-import-dialog .ci-conf-high .ci-first, .chart-import-dialog .ci-conf-medium .ci-first,
+.chart-import-dialog .ci-conf-low .ci-first { color: var(--text-dim); }
