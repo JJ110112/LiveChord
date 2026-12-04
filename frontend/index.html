@@ -167,6 +167,10 @@
           <span>調 Key</span>
           <select id="proglibKey"></select>
         </label>
+        <label class="proglib-field" title="只顯示三和弦（去掉七、九、轉位低音），播放也跟著簡化；與播放器的「簡化」共用">
+          <span>簡化 Simple</span>
+          <input id="proglibSimplify" type="checkbox">
+        </label>
         <label class="proglib-field proglib-field-bpm">
           <span>速度 BPM <b id="proglibBpmVal">100</b></span>
           <input id="proglibBpm" type="range" min="40" max="180" step="1" value="100">
@@ -968,7 +972,7 @@ if (matchMedia("(display-mode: standalone)").matches && _btnInstall) {
 
 <script src="https://unpkg.com/tone@14.8.49/build/Tone.js" defer></script>
     <script src="/js/chord-speech.js?v=6"></script>
-    <script src="/js/progression-library.js?v=51"></script>
+    <script src="/js/progression-library.js?v=52"></script>
   <script src="/js/scale-lab.js?v=5"></script>
   <script src="/js/trends-explorer.js?v=3"></script>
 <script src="/js/app.js?v=138"></script>

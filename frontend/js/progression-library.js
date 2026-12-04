@@ -972,6 +972,14 @@
       if (wasLooping) startLoop(false, false);
       else if (state.chords.length) playChord(state.activeIndex);
     });
+    const simpleBox = document.getElementById("proglibSimplify");
+    if (simpleBox) {
+      simpleBox.checked = lsGet("livechord_simplify_chords") === "true";
+      simpleBox.addEventListener("change", () => {
+        lsSet("livechord_simplify_chords", String(simpleBox.checked));
+        rebuild();
+      });
+    }
     if (refs.strandsToggle) {
       refs.strandsToggle.addEventListener("change", () => {
         state.strandsHalfstepApproach = !!refs.strandsToggle.checked;
@@ -1064,7 +1072,13 @@
     const effectiveRaw = (state.style === "strands" && state.strandsHalfstepApproach)
       ? applyHalfstepApproachDominants(evolvedRaw)
       : evolvedRaw;
-    const chords = effectiveRaw.map(([deg, q, bass]) => buildChord(key, deg, q, bass));
+    // 簡化 (shared with the player's ribbon toggle): triad family only, no slash
+    // bass. Sound, keyboard and speech follow the simplified chord; matching and
+    // favourites still use the original progression (state.rawChords).
+    const simple = lsGet("livechord_simplify_chords") === "true";
+    const chords = effectiveRaw.map(([deg, q, bass]) => simple
+      ? buildChord(key, deg, simpleQuality(q), undefined)
+      : buildChord(key, deg, q, bass));
     applyVoiceLeading(chords);
     // Octave dots are relative to the progression's central register, so most
     // notes stay dot-free and only genuine high/low voices get a dot.
@@ -1081,6 +1095,16 @@
     renderDesc();
     fetchMatches();
     restartLoopIfActive(false);
+  }
+
+  // Same mapping as utils.js simplifyChord, on quality keys.
+  function simpleQuality(q) {
+    if (q === "dim" || q === "dim7" || q === "m7b5") return "dim";
+    if (q === "aug") return "aug";
+    if (q === "sus2") return "sus2";
+    if (/sus4$/.test(q)) return "sus4";
+    if (/^m(?!aj)/.test(q)) return "m";
+    return "maj";
   }
 
   // ---- matching library songs -------------------------------------------
