@@ -1029,7 +1029,7 @@
   "player.score.opt_jianpu": "Jianpu",
   "player.score.opt_jianpu_title": "Jianpu digits on the notes (follows the 簡譜 setting: fixed C or movable do)",
   "player.score.opt_fingering": "Fingers",
-  "player.score.opt_fingering_title": "Piano finger numbers on the notes (RH above the treble staff, LH below the bass; notes without fingering data get none)",
+  "player.score.opt_fingering_title": "Piano finger numbers on the notes (RH above the treble staff, LH below the bass; melody-mode RH fingering is computed by the server)",
   "player.scale.simplify_label": "Simple",
   "player.scale.simplify_title": "Simple chords: triads only (no 7ths, extensions or slash bass)",
   "player.scale.overview_title": "Toggle overview",

@@ -7427,13 +7427,45 @@
     return (ts.numerator * (4 / ts.denominator)) * _scoreBeatSecs();
   }
 
+  let _melodyFingerCache = { src: null, fingers: null, pending: null };
+  function _fetchMelodyFingers(src, rh) {
+    if (_melodyFingerCache.pending === src || !rh.length) return;
+    _melodyFingerCache.pending = src;
+    fetch("/api/ai/fingering", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hand: "right",
+        notes: rh.map(n => ({ time: +(n.time != null ? n.time : n.start) || 0, pitch: Math.round(+(n.pitch != null ? n.pitch : n.midi)) })),
+      }),
+    })
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(res.status + " " + res.statusText))))
+      .then(data => {
+        if (melodyData !== src) return;          // song / melody changed meanwhile
+        _melodyFingerCache = { src, fingers: data.fingers || [], pending: null };
+        _scoreRedraw();
+      })
+      .catch(e => {
+        _melodyFingerCache.pending = null;
+        console.warn("[score] melody fingering failed", e);
+      });
+  }
+
   function _gatherScoreNotes() {
     const acc = accData || {};
     if (rhContentMode === "mel" && Array.isArray(melodyData) && melodyData.length) {
       // Melody is {start, end, midi, ...}. Normalize to {time, duration, pitch}.
-      const rh = melodyData
+      let rh = melodyData
         .filter(m => Number.isFinite(+m.midi) && +m.midi > 0)
         .map(_melodyNoteEvent);
+      // Melody notes carry no fingering; the score's 指法 toggle asks the
+      // backend fingering engine once per melody (same call as the PDF export).
+      const fc = _melodyFingerCache;
+      if (fc.src === melodyData && fc.fingers && fc.fingers.length === rh.length) {
+        rh = rh.map((n, i) => (fc.fingers[i] ? Object.assign({}, n, { finger: fc.fingers[i] }) : n));
+      } else if (_scoreShowFingering) {
+        _fetchMelodyFingers(melodyData, rh);
+      }
       return { rh, lh: acc.left_hand || [] };
     }
     return { rh: acc.right_hand || [], lh: acc.left_hand || [] };
