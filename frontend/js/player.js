@@ -2896,7 +2896,9 @@
         updateFavButton();
       } catch {}
 
-      currentChordVersion = null;
+      // ?version= picks the version to show (official / a user); without it
+      // the backend serves the signed-in user's own version when one exists.
+      currentChordVersion = new URLSearchParams(location.search).get("version") || null;
       await loadVersions(path);
       await loadChords(path, currentChordVersion);
       if (queueActive) {
@@ -5020,7 +5022,10 @@
       container.style.display = "inline-block";
       listEl.innerHTML = "";
 
-      let currentVersionData = availableVersions.find(v => v.id === (currentChordVersion || "official")) || availableVersions[0];
+      // No ?version= → the backend serves the user's own version when one
+      // exists (current_version says which); label that, not "official".
+      const servedVersion = currentChordVersion || (chordData && chordData.current_version) || "official";
+      let currentVersionData = availableVersions.find(v => v.id === servedVersion) || availableVersions[0];
       currentNameEl.textContent = currentVersionData.name;
 
       availableVersions.forEach(ver => {
@@ -5204,6 +5209,8 @@
   async function loadChords(path, version = null) {
     try {
       chordData = await API.get(_chordsByPathUrl(path, version));
+      // versions load first; relabel now that current_version is known
+      if (availableVersions.length > 1) _renderVersionsDropdown(path);
       if (chordData.exists && chordData.chords && chordData.chords.length > 0) {
         hasChords = true;
         _chordDuration = _computeChordDuration(chordData);

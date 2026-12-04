@@ -3495,6 +3495,13 @@ body.no-score #scoreLayer { display: none !important; }
     overflow: hidden;
   }
   .ribbon-v-track.bar-grid > .rv-item::before { display: none !important; }
+  /* Content starts at the chord's own beat (left edge), Chordify-style: a
+     centred name on a card that spans a bar line sat right on the bar line
+     drawn behind it (Dm7 across the bar line was cut in half). */
+  .ribbon-v-track.bar-grid > .rv-item {
+    align-items: flex-start;
+    text-align: left;
+  }
   /* One-beat cells are narrow (≈ 45 px at a 50/50 split): trim padding so
      a slash chord like C7/E still fits instead of being cut. */
   .ribbon-v-track.bar-grid > .rv-item {
