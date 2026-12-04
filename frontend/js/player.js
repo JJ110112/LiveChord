@@ -2188,6 +2188,7 @@
       el.style.setProperty("--bg-row", String(Math.floor(rel / rowSlots) + 1));
       el.style.setProperty("--bg-col", String(col + 1));
       el.style.setProperty("--bg-span", String(span));
+      el.classList.toggle("bg-one-beat", span === 1);   // narrow cell → smaller left margin (CSS)
     });
     track.style.setProperty("--bg-cols", String(rowSlots));
     track.style.setProperty("--bg-bpb", String(bpb));

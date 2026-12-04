@@ -3505,9 +3505,10 @@ body.no-score #scoreLayer { display: none !important; }
   /* One-beat cells are narrow (≈ 45 px at a 50/50 split): trim padding so
      a slash chord like C7/E still fits instead of being cut. */
   .ribbon-v-track.bar-grid > .rv-item {
-    padding-left: 2px;
+    padding-left: 10px;   /* left-aligned content: clear of the bar line + active-name pill */
     padding-right: 2px;
   }
+  .ribbon-v-track.bar-grid > .rv-item.bg-one-beat { padding-left: 2px; }  /* 1-beat cell (28 px at 1280 wide): keep room for the name */
   .ribbon-v-track.bar-grid > .rv-item .rv-chord-name {
     max-width: 100%;
     padding-left: 2px;
