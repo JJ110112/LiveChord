@@ -531,6 +531,8 @@
     playBtn2Label: document.getElementById("proglibPlayBtn2Label"),
     randomBtn: document.getElementById("proglibRandomBtn"),
     favBtn: document.getElementById("proglibFavBtn"),
+    midiBtn: document.getElementById("proglibMidiBtn"),
+    copyBtn: document.getElementById("proglibCopyBtn"),
     body: document.getElementById("proglibBody"),
     ribbon: document.getElementById("proglibRibbon"),
     desc: document.getElementById("proglibDesc"),
@@ -1008,6 +1010,8 @@
     });
     refs.randomBtn.addEventListener("click", randomize);
     refs.favBtn.addEventListener("click", saveFavorite);
+    if (refs.midiBtn) refs.midiBtn.addEventListener("click", exportProgressionMidi);
+    if (refs.copyBtn) refs.copyBtn.addEventListener("click", copyProgressionText);
     if (refs.addBtn) refs.addBtn.addEventListener("click", () => openCustomEditor(null));
     if (refs.collapseBtn) {
       refs.collapseBtn.addEventListener("click", () => {
@@ -1095,6 +1099,55 @@
     renderDesc();
     fetchMatches();
     restartLoopIfActive(false);
+  }
+
+  // ---- export: what is on screen (簡化 included), one pass of the loop ----
+  function exportTitle() {
+    const prog = currentProg();
+    const name = prog ? prog.name : "progression";
+    const simple = lsGet("livechord_simplify_chords") === "true";
+    return `${name}_${state.keyName}${simple ? "_簡化" : ""}`;
+  }
+
+  function exportProgressionMidi() {
+    if (!state.chords.length) { showToastSafe("沒有可匯出的和弦"); return; }
+    if (!window.MidiExporter) { showToastSafe("MIDI 匯出模組未載入"); return; }
+    const beatSec = 60 / state.bpm;
+    const dur = state.beats * beatSec;
+    // Block chords as voiced for playback (ch.midis), one per chord slot.
+    const events = state.chords.map((ch, i) => ({
+      time: i * dur, duration: dur, pitches: ch.midis, velocity: 90,
+    }));
+    window.MidiExporter.exportMidi({}, exportTitle(), `${state.bpm}bpm`, `${state.beats}拍`,
+      { bpm: state.bpm, leftEvents: events, rightEvents: [] });
+  }
+
+  function progressionText() {
+    const names = state.chords.map((ch) => ch.displayName || ch.name);
+    const head = `${exportTitle().replace(/_/g, " · ")} · ${state.bpm} BPM · 每和弦 ${state.beats} 拍`;
+    return `${head}
+| ${names.join(" | ")} |`;
+  }
+
+  async function copyProgressionText() {
+    if (!state.chords.length) { showToastSafe("沒有可複製的和弦"); return; }
+    const text = progressionText();
+    try {
+      await navigator.clipboard.writeText(text);
+      showToastSafe("已複製和弦");
+      return;
+    } catch {}
+    // http LAN (the NUC) has no navigator.clipboard: copy via a hidden textarea.
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.cssText = "position:fixed;left:-9999px;top:0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    if (ok) showToastSafe("已複製和弦");
+    else window.prompt("複製下面的和弦文字", text);
   }
 
   // Same mapping as utils.js simplifyChord, on quality keys.

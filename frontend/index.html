@@ -151,6 +151,8 @@
         </button>
         <button id="proglibRandomBtn" class="proglib-btn proglib-btn-accent" type="button">隨機產生</button>
         <button id="proglibFavBtn" class="proglib-btn" type="button">儲存最愛</button>
+         <button id="proglibMidiBtn" class="proglib-btn" type="button" title="下載目前進行的 MIDI（每個和弦一個長音塊，依速度與拍數；開啟簡化時匯出三和弦）">匯出 MIDI</button>
+         <button id="proglibCopyBtn" class="proglib-btn" type="button" title="複製和弦文字，例如 | Dm | G | C |（開啟簡化時複製三和弦）">複製和弦</button>
       </div>
     </div>
     <div id="proglibBody" class="proglib-body">
@@ -972,7 +974,8 @@ if (matchMedia("(display-mode: standalone)").matches && _btnInstall) {
 
 <script src="https://unpkg.com/tone@14.8.49/build/Tone.js" defer></script>
     <script src="/js/chord-speech.js?v=6"></script>
-    <script src="/js/progression-library.js?v=52"></script>
+    <script src="/js/midi-exporter.js?v=3"></script>
+    <script src="/js/progression-library.js?v=54"></script>
   <script src="/js/scale-lab.js?v=5"></script>
   <script src="/js/trends-explorer.js?v=3"></script>
 <script src="/js/app.js?v=138"></script>
