@@ -7550,7 +7550,9 @@
     const span = Math.max(0.001, range.end - range.start);
     for (const c of chordsInRange) {
       const el = document.createElement("span");
-      el.textContent = _displayChordName(c.chord || "");
+      // Original pitch like the notes below (no transpose); 簡化 still applies.
+      const nm = c.chord || "";
+      el.textContent = _displayChordName(_simplifyChords && nm !== "N" ? simplifyChord(nm) : nm);
       if (useTimeToX) {
         el.style.left = window.ScoreRender.timeToX(+c.time) + "px";
       } else {
@@ -9343,6 +9345,7 @@
       localStorage.setItem("livechord_simplify_chords", String(_simplifyChords));
       applySimpleUI();
       buildChordDOM(); updateActiveChord(audio.currentTime || -1);
+      _scoreRedraw();
     });
   }
   if (capoSelect) capoSelect.addEventListener("change", () => {
