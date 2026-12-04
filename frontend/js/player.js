@@ -9355,6 +9355,13 @@
       buildChordDOM(); updateActiveChord(audio.currentTime || -1);
       _scoreRedraw();
       if (waterfallActive) _loadAccompaniment();
+      // Accordion / guitar / ukulele / arranger panels fetch diagrams for the
+      // displayed names once in init() and only redraw on chord change, so
+      // re-init (same call as a tab switch) or they keep the old chord.
+      if (activeTab !== "piano") {
+        const inst = InstrumentRegistry.get(activeTab);
+        if (inst) inst.init();
+      }
     });
   }
   if (capoSelect) capoSelect.addEventListener("change", () => {
