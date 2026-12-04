@@ -496,10 +496,16 @@ async def get_chords(path: str = Query(...), version: str = Query(None),
     maybe_regularize_density_for_serve(data)  # 4/4: tracker flips eighth/quarter pulse → one quarter-note grid
     maybe_clean_half_bars_for_serve(data)     # 4/4: runs of 2-beat "bars" → one 4-beat bar
     maybe_snap_beat4_for_serve(data, official_times)  # 4/4: early beat-4 changes → bar line
-    maybe_noise_filter_for_serve(data)  # absorb 1-beat noise tails
-    maybe_smooth_for_serve(data)        # Fm → Fm6 → Fm extension flicker → Fm
-    if username:                        # same harmony renamed across human-labelled verses → majority name
-        maybe_consensus_for_serve(data, load_human_sections(DATA_DIR, username, song_hash(path)))
+    # BTC-noise cleaners rename / absorb chords — never run them on a user's
+    # own version (a hand correction or an imported chart): a deliberate
+    # 1-beat C7 is not noise. Imported 180 Degree lost 11 such chords.
+    if chords_file == official_file:
+        maybe_noise_filter_for_serve(data)  # absorb 1-beat noise tails
+        maybe_smooth_for_serve(data)        # Fm → Fm6 → Fm extension flicker → Fm
+        if username:                        # same harmony renamed across human-labelled verses → majority name
+            maybe_consensus_for_serve(data, load_human_sections(DATA_DIR, username, song_hash(path)))
+    else:
+        data["user_version_cleaners"] = "skipped"
     maybe_extend_tail_for_serve(data)   # fill missing outro cards from beat tail
     maybe_split_for_serve(data)         # split long chords at corrected downbeats
     return data
