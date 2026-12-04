@@ -3514,7 +3514,9 @@ body.no-score #scoreLayer { display: none !important; }
      (100% + 9px) / span wide, offset -6px. z-index -1 keeps it under the
      card's content (the active card is its own stacking context). */
   .ribbon-v-track.bar-grid > .rv-item { position: relative; }
-  .ribbon-v-track.bar-grid > .rv-item.active { isolation: isolate; }
+  /* No 1.05 zoom on the active card: the grid already marks it, and a
+     scaled card drifts off the beat lines behind it (beat cell, label). */
+  .ribbon-v-track.bar-grid > .rv-item.active { isolation: isolate; transform: none !important; }
   .ribbon-v-track.bar-grid > .rv-item > .rv-beat-hl { display: none; }
   .ribbon-v-track.bar-grid > .rv-item.active > .rv-beat-hl:not([hidden]) {
     display: block;
