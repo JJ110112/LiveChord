@@ -65,7 +65,8 @@ def test_song_with_many_beat4_pushes_is_left_alone():
     changes = [0, 4, 7.1, 10, 12, 15.1, 18, 20, 23.1, 26, 28, 31.1, 34, 36, 40]
     data = maybe_snap_beat4_for_serve(_song(changes))
     assert data["beat4_snap_meta"]["reason"] == "too-many-beat4-changes"
-    assert 15.1 in _times(data)
+    assert 16.0 not in _times(data)     # stays on beat 4 (only tidied onto the beat)
+    assert 15.0 in _times(data)
 
 
 def test_user_edited_boundary_is_never_moved():
@@ -79,3 +80,56 @@ def test_user_edited_boundary_is_never_moved():
 def test_compound_meter_is_skipped():
     data = maybe_snap_beat4_for_serve(_song(_BAR_ALIGNED, time_signature="6/8"))
     assert 15.1 in _times(data)
+
+
+# ── general beat snap (second pass, same steady 4/4 gate) ─────────────────
+# The player draws a card on the NEAREST beat, so a BTC boundary half a beat
+# off rounds to the wrong beat (180 Degree Bbm 138.53 s → beat 2 instead of
+# the bar line 138.02). These pin that boundaries land on the grid.
+
+def test_half_beat_late_change_snaps_to_the_bar_line():
+    changes = [0, 4, 8.5, 10, 12, 16, 20, 24, 26, 28, 32, 36, 40]
+    data = maybe_snap_beat4_for_serve(_song(changes))
+    assert 8.0 in _times(data) and 8.5 not in _times(data)   # mid-way → bar line, not beat 2
+    assert data["beat_snap_meta"]["applied"]
+
+
+def test_slightly_off_change_snaps_to_nearest_beat():
+    changes = [0, 4, 8, 10, 12, 13.3, 16, 20, 24, 28, 32, 36, 40]
+    data = maybe_snap_beat4_for_serve(_song(changes))
+    assert 13.0 in _times(data)
+
+
+def test_unsteady_beat_grid_is_not_snapped():
+    data = _song([0, 4, 8.5, 10, 12, 16, 20, 24, 26, 28, 32, 36, 40])
+    # Rubato: alternate 0.7 s / 1.3 s beats — a grid we cannot trust.
+    t, beats = 0.0, []
+    for i in range(len(data["beats"])):
+        beats.append(t)
+        t += 0.7 if i % 2 else 1.3
+    data["beats"] = beats
+    data["downbeats"] = [beats[i] for i in range(0, len(beats), 4)]
+    out = maybe_snap_beat4_for_serve(data)
+    assert out["beat_snap_meta"]["reason"] in ("unsteady-beat-grid", "grid-not-steady-4-4")
+
+
+def test_beat_snap_keeps_user_edits():
+    changes = [0, 4, 8.5, 10, 12, 16, 20, 24, 26, 28, 32, 36, 40]
+    official = [t for t in changes if t != 8.5]
+    data = maybe_snap_beat4_for_serve(_song(changes), only_times=official)
+    assert 8.5 in _times(data)
+
+
+def test_near_midpoint_change_prefers_the_bar_line_over_beat_2():
+    # 8.57: 0.43 beat before beat 2, 0.57 after the bar line — the song's
+    # changes sit on beats 1 / 3, so the bar line wins (180 Degree Bbm).
+    changes = [0, 4, 8.57, 10, 12, 16, 20, 24, 26, 28, 32, 36, 40]
+    data = maybe_snap_beat4_for_serve(_song(changes))
+    assert 8.0 in _times(data) and 9.0 not in _times(data)
+
+
+def test_clearly_beat_2_change_stays_on_beat_2():
+    # 9.1 is 0.1 beat from beat 2: a real beat-2 change, not ambiguity.
+    changes = [0, 4, 9.1, 10, 12, 16, 20, 24, 26, 28, 32, 36, 40]
+    data = maybe_snap_beat4_for_serve(_song(changes))
+    assert 9.0 in _times(data)

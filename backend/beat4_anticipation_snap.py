@@ -33,6 +33,11 @@ _MIN_BEATS_AFTER_MOVE = 1.0
 # > 25 % of changes on beat 4 → the push is the style (funk / jam tracks top
 # the library scan), not a detector lead; 180 Degree sits at 21 %.
 _MAX_BEAT4_SHARE = 0.25
+# Gate passed ⇒ ≥ 60 % of changes are on beat 1 / 3, so a boundary near the
+# midpoint goes to the strong side (180 Degree Bbm 138.53: bar line 138.02 is
+# 0.57 beat away, beat 2 is 0.43 — Chordify and the ear both say bar line).
+_STRONG_BIAS_BEATS = 0.20
+_MIN_STEADY_BEAT_SHARE = 0.90     # beats within ±10 % of the median gap, for the general beat snap
 _NON_DUPLE_METERS = ("3/4", "6/8", "12/8", "9/8", "6/4")
 
 
@@ -85,6 +90,7 @@ def snap_beat4_changes(chord_data: Dict, only_times: Optional[List[float]] = Non
     if strong < _MIN_STRONG_BEAT_SHARE:
         res["reason"] = "changes-not-bar-aligned"
         return res
+    res["grid_ok"] = True      # steady 4/4, bar-aligned changes → beat snap may run
     if known and res["beat4_changes"] / len(known) > _MAX_BEAT4_SHARE:
         res["reason"] = "too-many-beat4-changes"
         return res
@@ -121,9 +127,48 @@ def snap_beat4_changes(chord_data: Dict, only_times: Optional[List[float]] = Non
     return res
 
 
+def snap_steady_beats(chord_data: Dict, only_times: Optional[List[float]] = None) -> Dict:
+    """Second pass for the same steady 4/4 songs: pull every BTC boundary
+    onto the beat grid (within ~half a beat, preferring the bar line / beat 3
+    when a boundary sits mid-way). The player places cards on the nearest
+    beat, so a boundary 0.5 beat off rounds to the wrong side — 180 Degree
+    Bbm 138.53 s (bar line 138.02) drew on beat 2, Ab 141.18 (bar 141.60) on
+    the previous beat 4. beat_density_regularizer has the same snap but only
+    runs it when it rebuilds a messy grid; steady grids were skipped."""
+    from beat_density_regularizer import snap_chords_to_beats
+    res = {"applied": False, "reason": "", "moved": 0}
+    beats = [float(b) for b in chord_data.get("beats") or []]
+    gaps = [b - a for a, b in zip(beats, beats[1:]) if b > a]
+    beat_sec = _median(gaps)
+    if beat_sec <= 0:
+        res["reason"] = "bad-beat-grid"
+        return res
+    # Share of beats near the typical gap — robust to a fermata / final
+    # ritardando (180 Degree: one 5 s gap at the end gave cv 0.30, yet 98.7 %
+    # of its beats are within 10 % of 0.90 s).
+    steady = sum(1 for g in gaps if abs(g - beat_sec) <= 0.10 * beat_sec) / len(gaps)
+    res["steady_beat_share"] = round(steady, 3)
+    if steady < _MIN_STEADY_BEAT_SHARE:
+        res["reason"] = "unsteady-beat-grid"
+        return res
+    chords, moved = snap_chords_to_beats(chord_data.get("chords") or [], beats, beat_sec,
+                                         only_times=only_times, bars=chord_data.get("downbeats") or [],
+                                         strong_bias=_STRONG_BIAS_BEATS)
+    chord_data["chords"] = chords
+    res.update(applied=moved > 0, moved=moved, reason="snapped-to-beats" if moved else "already-on-beats")
+    return res
+
+
 def maybe_snap_beat4_for_serve(chord_data: Dict, only_times: Optional[List[float]] = None) -> Dict:
     try:
-        chord_data["beat4_snap_meta"] = snap_beat4_changes(chord_data, only_times)
+        meta = snap_beat4_changes(chord_data, only_times)
+        chord_data["beat4_snap_meta"] = meta
+        already = (chord_data.get("beat_density_meta") or {}).get("chords_snapped") is not None
+        if meta.get("grid_ok") and not already:
+            chord_data["beat_snap_meta"] = snap_steady_beats(chord_data, only_times)
+        else:
+            chord_data["beat_snap_meta"] = {"applied": False,
+                                            "reason": "density-step-snapped" if already else "grid-not-steady-4-4"}
     except Exception as exc:   # never break serving
         chord_data["beat4_snap_meta"] = {"applied": False, "reason": f"error: {exc}"}
     return chord_data

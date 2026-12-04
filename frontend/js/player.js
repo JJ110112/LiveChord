@@ -6801,6 +6801,31 @@
   document.addEventListener("livechord:langchange", _applyChordTimeVisibility);
   document.addEventListener("livechord:i18nready",  _applyChordTimeVisibility);
 
+  // Chord-card beat dots / keyboard-tab diagram toggles (Tools). Both default
+  // ON; name + jianpu + bar position are the core, these are optional layers
+  // (beat dots stay available for checking the beat grid).
+  function _bindCardLayerToggle(btnId, storeKey, bodyClass, i18nBase) {
+    let show = localStorage.getItem(storeKey) !== "false";
+    const apply = () => {
+      document.body.classList.toggle(bodyClass, !show);
+      const lab = document.getElementById(btnId + "Label");
+      if (lab) lab.textContent = _t(`player.tools.${i18nBase}_${show ? "on" : "off"}`);
+      const btn = document.getElementById(btnId);
+      if (btn) btn.setAttribute("aria-pressed", show ? "true" : "false");
+    };
+    const btn = document.getElementById(btnId);
+    if (btn) btn.addEventListener("click", () => {
+      show = !show;
+      try { localStorage.setItem(storeKey, show ? "true" : "false"); } catch (_) {}
+      apply();
+    });
+    apply();
+    document.addEventListener("livechord:langchange", apply);
+    document.addEventListener("livechord:i18nready", apply);
+  }
+  _bindCardLayerToggle("btnToggleBeatDots", "livechord_show_beat_dots", "no-beat-dots", "beat_dots");
+  _bindCardLayerToggle("btnToggleCardDiagram", "livechord_show_card_diagram", "no-card-diagram", "card_diagram");
+
   // Tools → 唸和弦: off → name ("降B 小七") → degree ("六級小", same 1 as 首調
   // jianpu). Says each chord `lead` ms before it starts so the word lands on
   // the change; repeated cards of the same chord (bar splits) are not

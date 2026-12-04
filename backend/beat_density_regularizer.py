@@ -47,6 +47,7 @@ _ACTIVE_MIN_SHARE = 0.20   # active mode only rewrites songs this far off
 _ACTIVE_MAX_SWITCHES = 2   # …and whose bar phase is stable (more switches = grid we can't trust)
 _SNAP_TOL = 0.45           # chord boundary snap tolerance, in beats
 _STRONG_SNAP_TOL = 0.55    # …up to this when the target is a bar / mid-bar beat
+_BIASED_STRONG_TOL = 0.60  # strong-beat reach when snap_chords_to_beats(strong_bias>0)
 _MIN_CHORD_BEATS = 0.5     # never shrink a chord below half a beat
 _MIN_RUN = 8   # consecutive gaps at the other level
 _DROP_RATIO = 0.7
@@ -207,7 +208,8 @@ def _local_phase_bars(beats: List[float], old_down: List[float], onsets: List[fl
 
 
 def snap_chords_to_beats(chords: List[Dict], beats: List[float], beat_sec: float,
-                         only_times: Optional[List[float]] = None, bars: Optional[List[float]] = None):
+                         only_times: Optional[List[float]] = None, bars: Optional[List[float]] = None,
+                         strong_bias: float = 0.0):
     """Move each chord boundary onto the nearest beat when it is within
     _SNAP_TOL of the LOCAL beat period (BTC boundaries sit 0.3–0.5 s off the
     pulse), keeping both neighbours at least _MIN_CHORD_BEATS long. The first
@@ -216,7 +218,10 @@ def snap_chords_to_beats(chords: List[Dict], beats: List[float], beat_sec: float
     boundaries still equal to an official (BTC) boundary are snapped — the
     user's own edits are never moved. A boundary sitting near the middle of
     two beats (up to _STRONG_SNAP_TOL) goes to whichever is a strong beat —
-    a bar line or the middle of a 4-beat bar. Returns (chords, moved)."""
+    a bar line or the middle of a 4-beat bar. `strong_bias` (beats, default
+    off): a strong beat within _BIASED_STRONG_TOL also wins over a nearer weak
+    beat when it is at most this much farther — for songs whose changes are
+    known to sit on beats 1 / 3. Returns (chords, moved)."""
     import bisect
     out = [dict(c) for c in chords]
     moved = 0
@@ -254,8 +259,16 @@ def snap_chords_to_beats(chords: List[Dict], beats: List[float], beat_sec: float
         if not cands:
             continue
         k = min(cands, key=lambda x: abs(beats[x] - t))
+        biased = False
+        if strong_bias > 0 and k not in strong_idx:
+            alt = [x for x in cands if x in strong_idx
+                   and abs(beats[x] - t) <= _BIASED_STRONG_TOL * local(x)
+                   and abs(beats[x] - t) - abs(beats[k] - t) <= strong_bias * local(x)]
+            if alt:
+                k = alt[0]
+                biased = True
         near, p = beats[k], local(k)
-        if abs(near - t) > _SNAP_TOL * p:
+        if not biased and abs(near - t) > _SNAP_TOL * p:
             strong = [x for x in (j - 1, j) if 0 <= x < len(beats) and x in strong_idx
                       and abs(beats[x] - t) <= _STRONG_SNAP_TOL * local(x)]
             if len(strong) != 1:

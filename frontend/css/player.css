@@ -375,6 +375,9 @@ body.no-jianpu .melody-jianpu { display: none !important; }
 /* Chord-card timestamp: hidden unless Tools > 時間 sets body.show-chord-time. */
 body:not(.show-chord-time) .rv-time,
 body:not(.show-chord-time) .chord-time { display: none !important; }
+/* Tools > 拍點 / 和弦圖 toggles (default on). */
+body.no-beat-dots .rv-item .rv-beats { display: none !important; }
+body.no-card-diagram .rv-item > canvas { display: none !important; }
 
 .rv-item canvas {
   margin-top: 4px;
