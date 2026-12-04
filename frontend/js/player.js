@@ -4857,6 +4857,7 @@
       btnFingering.addEventListener("click", () => {
         showFingering = !showFingering;
         localStorage.setItem("livechord_show_fingering", showFingering.toString());
+        if (typeof _scoreRedraw === "function") _scoreRedraw();
         updateFingeringUI();
         showToast(_t(showFingering ? "toast.fingering.on" : "toast.fingering.off"), 1500);
       });
@@ -7483,10 +7484,12 @@
     const acc = accData || {};
     if (rhContentMode === "mel" && Array.isArray(melodyData) && melodyData.length) {
       // Melody is {start, end, midi, ...}. Normalize to {time, duration, pitch}.
-      const rh = melodyData
+      let rh = melodyData
         .filter(m => Number.isFinite(+m.midi) && +m.midi > 0)
         .map(_melodyNoteEvent);
-      if (_scoreShowFingering) _ensureMelodyFingers();
+      // Melody fingers follow the main 指法 switch (like keyboard + waterfall).
+      if (!showFingering) rh = rh.map(n => (n.finger ? Object.assign({}, n, { finger: null }) : n));
+      else if (_scoreShowFingering) _ensureMelodyFingers();
       return { rh, lh: acc.left_hand || [] };
     }
     return { rh: acc.right_hand || [], lh: acc.left_hand || [] };
