@@ -3559,6 +3559,20 @@
        if (_wantRh && typeof melodyData !== 'undefined' && melodyData) {
          const melNow = _getMelodyMidi(currentTime);
          if (melNow >= 0) activeRh.push(melNow);
+         // Finger numbers too (fetched once per melody, see _ensureMelodyFingers).
+         if (showFingering) {
+           _ensureMelodyFingers();
+           for (const m of melodyData) {
+             const f = _melFingers.get(m);
+             if (!f) continue;
+             const t0 = +m.start, t1 = +m.end, midi = Math.round(+m.midi);
+             const playing = t0 <= currentTime && t1 >= currentTime;
+             const upcoming = !playing && t0 > currentTime && t0 <= currentTime + FINGER_LOOKAHEAD;
+             if ((playing || upcoming) && (!fingeringMap[midi] || playing)) {
+               fingeringMap[midi] = { finger: f, hand: "right", upcoming: !playing };
+             }
+           }
+         }
        }
     }
 
