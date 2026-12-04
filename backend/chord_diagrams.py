@@ -17,7 +17,7 @@ GUITAR_CHORDS = {
     'Cdim':    {'strings': [-1, 3, 4, 5, 4, -1], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 4, 3, 0]},
     'Cdim7':   {'strings': [-1, 3, 4, 2, 4, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 4, 1, 4, 2]},
     'Caug':    {'strings': [-1, 3, 2, 1, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 4, 3, 1, 2, 0]},
-    'Csus2':   {'strings': [-1, 3, 3, 0, 1, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 3, 0, 1, 4]},
+    'Csus2':   {'strings': [-1, 3, 0, 0, 3, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 0, 0, 3, 4]},
     'Csus4':   {'strings': [-1, 3, 3, 0, 1, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 4, 0, 1, 2]},
     'C6':      {'strings': [-1, 0, 2, 2, 1, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 2, 3, 1, 4]},
     'Cm6':     {'strings': [-1, -1, 1, 2, 1, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 3, 2, 4]},
@@ -88,11 +88,11 @@ GUITAR_CHORDS = {
     'Eadd9':   {'strings': [0, 2, 2, 1, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 3, 1, 0, 4]},
 
     # === F 系列 ===
-    'F':       {'strings': [1, 1, 2, 3, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 3, 4, 1]},
-    'Fm':      {'strings': [1, 1, 3, 3, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 3, 1, 1]},
-    'F7':      {'strings': [1, 1, 2, 1, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 1, 3, 1]},
+    'F':       {'strings': [1, 3, 3, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 4, 2, 1, 1]},
+    'Fm':      {'strings': [1, 3, 3, 1, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 4, 1, 1, 1]},
+    'F7':      {'strings': [1, 3, 1, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 1, 2, 1, 1]},
     'Fmaj7':   {'strings': [-1, -1, 3, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 2, 1, 0]},
-    'Fm7':     {'strings': [1, 1, 1, 1, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 1, 1, 1]},
+    'Fm7':     {'strings': [1, 3, 1, 1, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 1, 1, 1, 1]},
     'Fdim':    {'strings': [-1, -1, 3, 1, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 1, 0, 2]},
     'Fdim7':   {'strings': [-1, 2, 3, 1, 3, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 4, 1, 4, 2]},
     'Faug':    {'strings': [-1, -1, 3, 2, 2, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 4, 2, 3, 1]},
@@ -140,12 +140,12 @@ GUITAR_CHORDS = {
     'G#':      {'strings': [4, 6, 6, 5, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 3, 4, 2, 1, 1]},
     'Abm':     {'strings': [4, 6, 6, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 2, 3, 1, 1, 1]},
     'G#m':     {'strings': [4, 6, 6, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 2, 3, 1, 1, 1]},
-    'Ab7':     {'strings': [-1, -1, 1, 1, 1, 2], 'baseFret': 4, 'barres': [1], 'fingers': [0, 0, 1, 1, 1, 2]},
-    'G#7':     {'strings': [-1, -1, 1, 1, 1, 2], 'baseFret': 4, 'barres': [1], 'fingers': [0, 0, 1, 1, 1, 2]},
+    'Ab7':     {'strings': [-1, -1, 1, 1, 1, 2], 'baseFret': 1, 'barres': [1], 'fingers': [0, 0, 1, 1, 1, 2]},
+    'G#7':     {'strings': [-1, -1, 1, 1, 1, 2], 'baseFret': 1, 'barres': [1], 'fingers': [0, 0, 1, 1, 1, 2]},
     'Abmaj7':  {'strings': [4, 6, 5, 5, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 4, 2, 3, 1, 1]},
     'G#maj7':  {'strings': [4, 6, 5, 5, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 4, 2, 3, 1, 1]},
-    'Abm7':    {'strings': [-1, -1, 1, 1, 0, 2], 'baseFret': 4, 'barres': [], 'fingers': [0, 0, 1, 2, 0, 3]},
-    'G#m7':    {'strings': [-1, -1, 1, 1, 0, 2], 'baseFret': 4, 'barres': [], 'fingers': [0, 0, 1, 2, 0, 3]},
+    'Abm7':    {'strings': [-1, -1, 1, 1, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 2, 0, 3]},
+    'G#m7':    {'strings': [-1, -1, 1, 1, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 2, 0, 3]},
     'Abdim':   {'strings': [4, 5, 6, 4, -1, -1], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 4, 2, 0, 0]},
     'Abdim7':  {'strings': [-1, -1, 0, 1, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 0, 1, 0, 2]},
     'Abaug':   {'strings': [-1, -1, 2, 1, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 1, 2, 0]},
@@ -166,7 +166,7 @@ GUITAR_CHORDS = {
     'Am6':     {'strings': [-1, 0, 2, 2, 1, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 2, 3, 1, 4]},
     'A9':      {'strings': [-1, 0, 2, 4, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 4, 2, 3]},
     'A6/9':    {'strings': [-1, 0, 4, 4, 2, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 4, 1, 2]},
-    'Aadd9':   {'strings': [-1, 0, 2, 2, 2, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 2, 3, 4]},
+    'Aadd9':   {'strings': [-1, 0, 2, 4, 2, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 3, 2, 0]},
 
     # === A#/Bb 系列 ===
     'Bb':      {'strings': [-1, 1, 3, 3, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [0, 1, 2, 3, 4, 1]},
@@ -215,8 +215,8 @@ UKULELE_CHORDS = {
     'Cm7':     {'strings': [3, 3, 3, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 1, 1]},
     'C#':      {'strings': [1, 1, 1, 4], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 2]},
     'Db':      {'strings': [1, 1, 1, 4], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 2]},
-    'C#m':     {'strings': [0, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [0, 1, 1, 1]},
-    'Dbm':     {'strings': [0, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [0, 1, 1, 1]},
+    'C#m':     {'strings': [1, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 3, 3, 3]},
+    'Dbm':     {'strings': [1, 4, 4, 4], 'baseFret': 1, 'barres': [4], 'fingers': [1, 3, 3, 3]},
     'D':       {'strings': [2, 2, 2, 0], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 3, 0]},
     'Dm':      {'strings': [2, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [2, 3, 1, 0]},
     'D7':      {'strings': [2, 2, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 3, 4]},
@@ -254,7 +254,7 @@ UKULELE_CHORDS = {
     'G#m':     {'strings': [4, 3, 4, 2], 'baseFret': 1, 'barres': [], 'fingers': [3, 2, 4, 1]},
     'Abm':     {'strings': [4, 3, 4, 2], 'baseFret': 1, 'barres': [], 'fingers': [3, 2, 4, 1]},
     'G#7':     {'strings': [1, 3, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 2, 4]},
-    'G#m7':    {'strings': [4, 3, 4, 4], 'baseFret': 1, 'barres': [], 'fingers': [2, 1, 3, 4]},
+    'G#m7':    {'strings': [1, 3, 2, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 4, 2, 3]},
 
     # === maj7 系列 ===
     'Dmaj7':   {'strings': [2, 2, 2, 4], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 3, 4]},
@@ -266,13 +266,13 @@ UKULELE_CHORDS = {
     'Bbmaj7':  {'strings': [3, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [3, 2, 1, 0]},
     'Ebmaj7':  {'strings': [3, 3, 3, 1], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 1, 2]},
     'Abmaj7':  {'strings': [1, 3, 3, 3], 'baseFret': 1, 'barres': [3], 'fingers': [2, 1, 1, 1]},
-    'C#maj7':  {'strings': [1, 1, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 0, 3]},
-    'Dbmaj7':  {'strings': [1, 1, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 0, 3]},
+    'C#maj7':  {'strings': [1, 1, 1, 3], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 3]},
+    'Dbmaj7':  {'strings': [1, 1, 1, 3], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 3]},
     'F#maj7':  {'strings': [3, 5, 2, 1], 'baseFret': 1, 'barres': [], 'fingers': [3, 4, 2, 1]},
     'Gbmaj7':  {'strings': [3, 5, 2, 1], 'baseFret': 1, 'barres': [], 'fingers': [3, 4, 2, 1]},
 
     # === dim 系列 ===
-    'Cdim':    {'strings': [0, 3, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 1, 3]},
+    'Cdim':    {'strings': [5, 3, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [4, 2, 1, 3]},
     'Ddim':    {'strings': [1, 2, 1, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 2, 4]},
     'Edim':    {'strings': [0, 4, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 0, 1]},
     'Fdim':    {'strings': [1, 2, 1, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 2, 4]},
@@ -298,7 +298,7 @@ UKULELE_CHORDS = {
     'Dsus2':   {'strings': [2, 2, 0, 0], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 0, 0]},
     'Dsus4':   {'strings': [0, 2, 3, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 0]},
     'Esus4':   {'strings': [2, 4, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 0, 2]},
-    'Fsus2':   {'strings': [0, 0, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 0]},
+    'Fsus2':   {'strings': [0, 0, 1, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 3]},
     'Gsus2':   {'strings': [0, 2, 3, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 0]},
     'Gsus4':   {'strings': [0, 2, 3, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 3]},
     'Asus2':   {'strings': [2, 4, 0, 0], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 0, 0]},
@@ -321,7 +321,7 @@ UKULELE_CHORDS = {
     # === 更多 7 和弦（補齊升降號） ===
     'Eb7':     {'strings': [3, 3, 3, 4], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 1, 2]},
     'Ab7':     {'strings': [1, 3, 2, 3], 'baseFret': 1, 'barres': [], 'fingers': [1, 3, 2, 4]},
-    'Abm7':    {'strings': [4, 3, 4, 4], 'baseFret': 1, 'barres': [], 'fingers': [2, 1, 3, 4]},
+    'Abm7':    {'strings': [1, 3, 2, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 4, 2, 3]},
     'C#7':     {'strings': [1, 1, 1, 2], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 2]},
     'Db7':     {'strings': [1, 1, 1, 2], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 1, 2]},
     'C#m7':    {'strings': [1, 1, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [1, 2, 0, 3]},
@@ -344,17 +344,17 @@ GUITAR_VOICINGS = {
     'C': [
         {'label': '開放', 'strings': [-1, 3, 2, 0, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 2, 0, 1, 0]},
         {'label': '封閉 3格', 'strings': [-1, 3, 5, 5, 5, 3], 'baseFret': 1, 'barres': [3], 'fingers': [0, 1, 3, 3, 3, 1]},
-        {'label': '封閉 8格', 'strings': [1, 1, 3, 3, 3, 1], 'baseFret': 8, 'barres': [1], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 8格', 'strings': [8, 10, 10, 9, 8, 8], 'baseFret': 1, 'barres': [8], 'fingers': [1, 3, 4, 2, 1, 1]},
     ],
     'Cm': [
         {'label': '封閉 3格', 'strings': [-1, 3, 5, 5, 4, 3], 'baseFret': 1, 'barres': [3], 'fingers': [0, 1, 3, 4, 2, 1]},
-        {'label': '封閉 8格', 'strings': [1, 1, 3, 3, 1, 1], 'baseFret': 8, 'barres': [1], 'fingers': [1, 1, 3, 4, 1, 1]},
-        {'label': 'High', 'strings': [-1, -1, 1, 3, 2, 1], 'baseFret': 8, 'barres': [1], 'fingers': [0, 0, 1, 4, 3, 1]},
+        {'label': '封閉 8格', 'strings': [8, 10, 10, 8, 8, 8], 'baseFret': 1, 'barres': [8], 'fingers': [1, 3, 4, 1, 1, 1]},
+        {'label': 'High', 'strings': [-1, -1, 10, 12, 13, 11], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 3, 4, 2]},
     ],
     'C7': [
         {'label': '開放', 'strings': [-1, 3, 2, 3, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 2, 4, 1, 0]},
         {'label': '封閉 3格', 'strings': [-1, 3, 5, 3, 5, 3], 'baseFret': 1, 'barres': [3], 'fingers': [0, 1, 3, 1, 4, 1]},
-        {'label': '封閉 8格', 'strings': [1, 1, 3, 1, 3, 1], 'baseFret': 8, 'barres': [1], 'fingers': [1, 1, 3, 1, 4, 1]},
+        {'label': '封閉 8格', 'strings': [8, 10, 8, 9, 8, 8], 'baseFret': 1, 'barres': [8], 'fingers': [1, 3, 1, 2, 1, 1]},
     ],
     'Cmaj7': [
         {'label': '開放', 'strings': [-1, 3, 2, 0, 0, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 3, 2, 0, 0, 0]},
@@ -363,12 +363,12 @@ GUITAR_VOICINGS = {
     'D': [
         {'label': '開放', 'strings': [-1, -1, 0, 2, 3, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 0, 1, 3, 2]},
         {'label': '封閉 5格', 'strings': [-1, 5, 7, 7, 7, 5], 'baseFret': 1, 'barres': [5], 'fingers': [0, 1, 3, 3, 3, 1]},
-        {'label': '封閉 10格', 'strings': [1, 1, 3, 3, 3, 1], 'baseFret': 10, 'barres': [1], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 10格', 'strings': [10, 12, 12, 11, 10, 10], 'baseFret': 1, 'barres': [10], 'fingers': [1, 3, 4, 2, 1, 1]},
     ],
     'Dm': [
         {'label': '開放', 'strings': [-1, -1, 0, 2, 3, 1], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 0, 2, 3, 1]},
         {'label': '封閉 5格', 'strings': [-1, 5, 7, 7, 6, 5], 'baseFret': 1, 'barres': [5], 'fingers': [0, 1, 3, 4, 2, 1]},
-        {'label': '封閉 10格', 'strings': [1, 1, 3, 3, 1, 1], 'baseFret': 10, 'barres': [1], 'fingers': [1, 1, 3, 4, 1, 1]},
+        {'label': '封閉 10格', 'strings': [10, 12, 12, 10, 10, 10], 'baseFret': 1, 'barres': [10], 'fingers': [1, 3, 4, 1, 1, 1]},
     ],
     'D7': [
         {'label': '開放', 'strings': [-1, -1, 0, 2, 1, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 0, 2, 1, 3]},
@@ -385,7 +385,7 @@ GUITAR_VOICINGS = {
     'Em': [
         {'label': '開放', 'strings': [0, 2, 2, 0, 0, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 3, 0, 0, 0]},
         {'label': '封閉 7格', 'strings': [-1, 7, 9, 9, 8, 7], 'baseFret': 1, 'barres': [7], 'fingers': [0, 1, 3, 4, 2, 1]},
-        {'label': 'High', 'strings': [-1, -1, 2, 0, 0, 0], 'baseFret': 7, 'barres': [], 'fingers': [0, 0, 2, 0, 0, 0]},
+        {'label': 'High', 'strings': [-1, -1, 2, 4, 5, 3], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 3, 4, 2]},
     ],
     'E7': [
         {'label': '開放', 'strings': [0, 2, 0, 1, 0, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 0, 1, 0, 0]},
@@ -396,25 +396,25 @@ GUITAR_VOICINGS = {
         {'label': '封閉 7格', 'strings': [-1, 7, 9, 8, 9, 7], 'baseFret': 1, 'barres': [7], 'fingers': [0, 1, 3, 2, 4, 1]},
     ],
     'F': [
-        {'label': '封閉', 'strings': [1, 1, 2, 3, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉', 'strings': [1, 3, 3, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 4, 2, 1, 1]},
         {'label': 'Easy', 'strings': [-1, -1, 3, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [0, 0, 3, 2, 1, 1]},
         {'label': '封閉 8格', 'strings': [-1, 8, 10, 10, 10, 8], 'baseFret': 1, 'barres': [8], 'fingers': [0, 1, 3, 3, 3, 1]},
     ],
     'Fm': [
-        {'label': '封閉', 'strings': [1, 1, 3, 3, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 3, 4, 1, 1]},
+        {'label': '封閉', 'strings': [1, 3, 3, 1, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 4, 1, 1, 1]},
         {'label': '封閉 8格', 'strings': [-1, 8, 10, 10, 9, 8], 'baseFret': 1, 'barres': [8], 'fingers': [0, 1, 3, 4, 2, 1]},
     ],
     'F7': [
-        {'label': '封閉', 'strings': [1, 1, 2, 1, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 1, 3, 1]},
-        {'label': 'Easy', 'strings': [-1, -1, 3, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 4, 3, 2, 0]},
+        {'label': '封閉', 'strings': [1, 3, 1, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 3, 1, 2, 1, 1]},
+        {'label': 'Easy', 'strings': [-1, -1, 1, 2, 1, 1], 'baseFret': 1, 'barres': [1], 'fingers': [0, 0, 1, 2, 1, 1]},
     ],
     'Fmaj7': [
         {'label': '開放', 'strings': [-1, -1, 3, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 2, 1, 0]},
-        {'label': '封閉', 'strings': [1, 1, 2, 2, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉', 'strings': [1, -1, 2, 2, 1, -1], 'baseFret': 1, 'barres': [1], 'fingers': [1, 0, 3, 4, 2, 0]},
     ],
     'G': [
         {'label': '開放', 'strings': [3, 2, 0, 0, 0, 3], 'baseFret': 1, 'barres': [], 'fingers': [2, 1, 0, 0, 0, 3]},
-        {'label': '封閉 3格', 'strings': [3, 3, 5, 5, 5, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 3格', 'strings': [3, 5, 5, 4, 3, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 3, 4, 2, 1, 1]},
         {'label': 'High', 'strings': [-1, -1, 5, 4, 3, 3], 'baseFret': 1, 'barres': [3], 'fingers': [0, 0, 4, 3, 1, 1]},
     ],
     'Gm': [
@@ -424,56 +424,56 @@ GUITAR_VOICINGS = {
     ],
     'G7': [
         {'label': '開放', 'strings': [3, 2, 0, 0, 0, 1], 'baseFret': 1, 'barres': [], 'fingers': [3, 2, 0, 0, 0, 1]},
-        {'label': '封閉 3格', 'strings': [3, 3, 5, 3, 5, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 3, 1, 4, 1]},
+        {'label': '封閉 3格', 'strings': [3, 5, 3, 4, 3, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 3, 1, 2, 1, 1]},
     ],
     'Gmaj7': [
         {'label': '開放', 'strings': [3, 2, 0, 0, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [3, 2, 0, 0, 0, 1]},
-        {'label': '封閉 3格', 'strings': [3, 3, 5, 4, 5, 3], 'baseFret': 1, 'barres': [3], 'fingers': [1, 1, 3, 2, 4, 1]},
+        {'label': '封閉 3格', 'strings': [3, -1, 4, 4, 3, -1], 'baseFret': 1, 'barres': [3], 'fingers': [1, 0, 3, 4, 2, 0]},
     ],
     'A': [
         {'label': '開放', 'strings': [-1, 0, 2, 2, 2, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 2, 3, 0]},
-        {'label': '封閉 5格', 'strings': [5, 5, 7, 7, 7, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 5格', 'strings': [5, 7, 7, 6, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 3, 4, 2, 1, 1]},
         {'label': 'High', 'strings': [-1, -1, 7, 6, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [0, 0, 4, 3, 1, 1]},
     ],
     'Am': [
         {'label': '開放', 'strings': [-1, 0, 2, 2, 1, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 2, 3, 1, 0]},
-        {'label': '封閉 5格', 'strings': [5, 5, 7, 7, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 1, 3, 4, 1, 1]},
+        {'label': '封閉 5格', 'strings': [5, 7, 7, 5, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 3, 4, 1, 1, 1]},
         {'label': 'High', 'strings': [-1, -1, 7, 5, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [0, 0, 4, 1, 1, 1]},
     ],
     'A7': [
         {'label': '開放', 'strings': [-1, 0, 2, 0, 2, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 1, 0, 2, 0]},
-        {'label': '封閉 5格', 'strings': [5, 5, 7, 5, 7, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 1, 3, 1, 4, 1]},
+        {'label': '封閉 5格', 'strings': [5, 7, 5, 6, 5, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 3, 1, 2, 1, 1]},
     ],
     'Amaj7': [
         {'label': '開放', 'strings': [-1, 0, 2, 1, 2, 0], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 2, 1, 3, 0]},
-        {'label': '封閉 5格', 'strings': [5, 5, 7, 6, 7, 5], 'baseFret': 1, 'barres': [5], 'fingers': [1, 1, 3, 2, 4, 1]},
+        {'label': '封閉 5格', 'strings': [5, -1, 6, 6, 5, -1], 'baseFret': 1, 'barres': [5], 'fingers': [1, 0, 3, 4, 2, 0]},
     ],
     'B': [
         {'label': '封閉 2格', 'strings': [-1, 2, 4, 4, 4, 2], 'baseFret': 1, 'barres': [2], 'fingers': [0, 1, 2, 3, 4, 1]},
-        {'label': '封閉 7格', 'strings': [7, 7, 9, 9, 9, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 7格', 'strings': [7, 9, 9, 8, 7, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 3, 4, 2, 1, 1]},
         {'label': 'Easy', 'strings': [-1, 2, 4, 4, 4, -1], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 3, 4, 0]},
     ],
     'Bm': [
         {'label': '封閉 2格', 'strings': [-1, 2, 4, 4, 3, 2], 'baseFret': 1, 'barres': [2], 'fingers': [0, 1, 3, 4, 2, 1]},
-        {'label': '封閉 7格', 'strings': [7, 7, 9, 9, 7, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 1, 3, 4, 1, 1]},
+        {'label': '封閉 7格', 'strings': [7, 9, 9, 7, 7, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 3, 4, 1, 1, 1]},
         {'label': 'Easy', 'strings': [-1, -1, 4, 4, 3, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 0, 3, 4, 2, 1]},
     ],
     'B7': [
         {'label': '開放', 'strings': [-1, 2, 1, 2, 0, 2], 'baseFret': 1, 'barres': [], 'fingers': [0, 2, 1, 3, 0, 4]},
-        {'label': '封閉 7格', 'strings': [7, 7, 9, 7, 9, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 1, 3, 1, 4, 1]},
+        {'label': '封閉 7格', 'strings': [7, 9, 7, 8, 7, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 3, 1, 2, 1, 1]},
     ],
     'Bmaj7': [
         {'label': '封閉 2格', 'strings': [-1, 2, 4, 3, 4, 2], 'baseFret': 1, 'barres': [2], 'fingers': [0, 1, 3, 2, 4, 1]},
-        {'label': '封閉 7格', 'strings': [7, 7, 9, 8, 9, 7], 'baseFret': 1, 'barres': [7], 'fingers': [1, 1, 3, 2, 4, 1]},
+        {'label': '封閉 7格', 'strings': [7, -1, 8, 8, 7, -1], 'baseFret': 1, 'barres': [7], 'fingers': [1, 0, 3, 4, 2, 0]},
     ],
     'Bb': [
         {'label': '封閉 1格', 'strings': [-1, 1, 3, 3, 3, 1], 'baseFret': 1, 'barres': [1], 'fingers': [0, 1, 2, 3, 4, 1]},
-        {'label': '封閉 6格', 'strings': [6, 6, 8, 8, 8, 6], 'baseFret': 1, 'barres': [6], 'fingers': [1, 1, 2, 3, 4, 1]},
+        {'label': '封閉 6格', 'strings': [6, 8, 8, 7, 6, 6], 'baseFret': 1, 'barres': [6], 'fingers': [1, 3, 4, 2, 1, 1]},
         {'label': 'Easy', 'strings': [-1, 1, 3, 3, 3, -1], 'baseFret': 1, 'barres': [], 'fingers': [0, 1, 2, 3, 4, 0]},
     ],
     'Bbm': [
         {'label': '封閉 1格', 'strings': [-1, 1, 3, 3, 2, 1], 'baseFret': 1, 'barres': [1], 'fingers': [0, 1, 3, 4, 2, 1]},
-        {'label': '封閉 6格', 'strings': [6, 6, 8, 8, 6, 6], 'baseFret': 1, 'barres': [6], 'fingers': [1, 1, 3, 4, 1, 1]},
+        {'label': '封閉 6格', 'strings': [6, 8, 8, 6, 6, 6], 'baseFret': 1, 'barres': [6], 'fingers': [1, 3, 4, 1, 1, 1]},
     ],
 }
 

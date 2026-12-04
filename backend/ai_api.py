@@ -1553,7 +1553,10 @@ def get_accompaniment(
         return _json.loads(midi_source.read_text(encoding="utf-8"))
 
     simple_tag = "_simple" if simplify else ""
-    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}{simple_tag}_{ACC_ENGINE_VERSION}.json"
+    # "s2": guitar/ukulele shapes fixed (chord_diagrams F-family barres etc.)
+    # — new string-instrument cache files without invalidating piano caches.
+    shape_tag = "_s2" if instrument in ("guitar", "ukulele") else ""
+    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}{shape_tag}{simple_tag}_{ACC_ENGINE_VERSION}.json"
 
     # nocache: 清除此歌所有伴奏快取
     if nocache:

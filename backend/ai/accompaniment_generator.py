@@ -752,7 +752,13 @@ def _build_string_rh(chord_evt: Dict, style: str, base_velocity: int,
     diagram = get_chord_diagram(chord_name, instrument)
     if not diagram or "strings" not in diagram:
         return []
-    strings_arr = diagram["strings"]
+    strings_arr = list(diagram["strings"])
+    # Same reading as the player's diagram drawing (chord-render.js): a shape
+    # with baseFret > 1 whose frets are all <= 5 is written relative to that
+    # fret. Reading it as absolute played Cm7 (x13121 @3) two frets low.
+    base = int(diagram.get("baseFret") or 1)
+    if base > 1 and max([f for f in strings_arr if f and f > 0] or [0]) <= 5:
+        strings_arr = [f + base - 1 if f and f > 0 else f for f in strings_arr]
 
     open_midi = STRING_OPEN_MIDI.get(instrument)
     if not open_midi:
