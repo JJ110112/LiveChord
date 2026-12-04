@@ -4457,15 +4457,15 @@
     // 找當前和弦
     let currentChordName = "";
     let nextChordName = "";
-    if (chordData && chordData.chords) {
-      for (let i = chordData.chords.length - 1; i >= 0; i--) {
-        if (t >= chordData.chords[i].time) {
-          currentChordName = chordData.chords[i].chord || "";
-          if (i + 1 < chordData.chords.length) {
-            nextChordName = chordData.chords[i + 1].chord || "";
-          }
-          break;
+    // Names as the cards show them (transpose / capo / 簡化 applied).
+    const shown = _displayChords();
+    for (let i = shown.length - 1; i >= 0; i--) {
+      if (t >= shown[i].time) {
+        currentChordName = _displayChordName(shown[i].chord || "");
+        if (i + 1 < shown.length) {
+          nextChordName = _displayChordName(shown[i + 1].chord || "");
         }
+        break;
       }
     }
 
