@@ -7542,6 +7542,24 @@
     }, 260);
   }
 
+  // 五線譜 display toggles (score-layer corner buttons), persisted per device.
+  const _SCORE_JP = ["1", "♯1", "2", "♭3", "3", "4", "♯4", "5", "♭6", "6", "♭7", "7"];
+  let _scoreShowJianpu = localStorage.getItem("livechord_score_jianpu") === "true";
+  let _scoreShowFingering = localStorage.getItem("livechord_score_fingering") === "true";
+  [["btnScoreJianpu", "livechord_score_jianpu", () => _scoreShowJianpu, (v) => { _scoreShowJianpu = v; }],
+   ["btnScoreFingering", "livechord_score_fingering", () => _scoreShowFingering, (v) => { _scoreShowFingering = v; }]]
+    .forEach(([id, storeKey, get, set]) => {
+      const btn = document.getElementById(id);
+      if (!btn) return;
+      btn.classList.toggle("active", get());
+      btn.addEventListener("click", () => {
+        set(!get());
+        localStorage.setItem(storeKey, String(get()));
+        btn.classList.toggle("active", get());
+        _scoreRedraw();
+      });
+    });
+
   function _scoreRedraw(currentTime) {
     if (!_scoreLayerEl) return;
     if (document.body.classList.contains("no-score")) return;
@@ -7573,6 +7591,8 @@
     _scoreCurrentRange = range;
     _scoreRangeDuration = range.end - range.start;
     const key = (chordData && chordData.key) ? String(chordData.key).replace(/m$/, "") : "C";
+    // 簡譜 digits follow the player's 簡譜 mode (fixed C or 首調), like the PDF export.
+    const jpTonic = _jianpuMovable ? _jianpuTonic(chordData && chordData.key) : 0;
     window.ScoreRender.render({
       timeRange: range,
       timeSig: (chordData && chordData.time_signature) || "4/4",
@@ -7581,6 +7601,8 @@
       barLines: (chordData && Array.isArray(chordData.downbeats)) ? chordData.downbeats : [],
       rhNotes: rh,
       lhNotes: lh,
+      jianpu: _scoreShowJianpu ? (midi) => _SCORE_JP[((midi - jpTonic) % 12 + 12) % 12] : null,
+      fingering: _scoreShowFingering,
     });
     _scoreRenderChordRow(range, _scoreChordsInRange(range));
     // Cursor: position to current play time immediately (not 0), then force
