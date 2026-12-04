@@ -9361,6 +9361,12 @@
       if (activeTab !== "piano") {
         const inst = InstrumentRegistry.get(activeTab);
         if (inst) inst.init();
+      } else {
+        // 88-key chord tones and the AI 教學 hint only refresh on a chord
+        // change — force both so a paused toggle shows the new chord now.
+        const t = audio.currentTime || 0;
+        _teacherMsgCache = "";
+        piano88LastIdx = -1; update88Piano(t); drawWaterfall(t);
       }
     });
   }
