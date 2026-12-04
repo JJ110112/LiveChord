@@ -1026,6 +1026,8 @@
   "player.rh_content.title": "RH content: {mode} (click to cycle)",
   "player.scale.enlarge": "Enlarge",
   "player.scale.overview_label": "≡ Overview",
+  "player.scale.simplify_label": "Simple",
+  "player.scale.simplify_title": "Simple chords: triads only (no 7ths, extensions or slash bass)",
   "player.scale.overview_title": "Toggle overview",
   "player.scale.shrink": "Shrink",
   "player.search.no_results": "No results",

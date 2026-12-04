@@ -16,13 +16,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/player.css?v=185">
+  <link rel="stylesheet" href="/css/player.css?v=186">
   <link rel="stylesheet" href="/css/tutorial.css?v=1">
   <!-- Phase A: shared auth + fetch wrapper (see frontend/js/auth.js). Must
        load before any /api/ call so anon X-Anon-Id is injected from the
        first request. Replaces the inline blind-redirect block. -->
   <script src="/js/auth.js?v=7"></script>
-  <script src="/js/i18n.js?v=86"></script>
+  <script src="/js/i18n.js?v=87"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -102,6 +102,10 @@
                 data-i18n-attr="title=player.scale.overview_title"
                 title="Toggle overview" style="margin-left:8px"
                 data-i18n="player.scale.overview_label">≡ Overview</button>
+        <button id="btnSimplifyChords" class="scale-btn overview-btn"
+                data-i18n-attr="title=player.scale.simplify_title"
+                title="Show simple triads only" style="margin-left:6px"
+                data-i18n="player.scale.simplify_label">Simple</button>
       </div>
     </div>
 
@@ -1024,7 +1028,7 @@
   </div>
 </div>
 
-<script src="/js/utils.js?v=15"></script>
+<script src="/js/utils.js?v=16"></script>
 <script src="/js/api.js?v=67"></script>
 <script src="/js/chord-render.js?v=74"></script>
 <!-- VexFlow self-hosted (Bravura build). See /js/vendor/README.md for rationale. -->
@@ -1045,7 +1049,7 @@
 <script src="/js/scale-lab.js?v=5"></script>
 <script src="/js/improv-hints.js?v=3"></script>
 <script src="/js/chord-speech.js?v=6"></script>
-<script src="/js/player.js?v=416"></script>
+<script src="/js/player.js?v=418"></script>
 <script>
   // Toolbar gear theme picker — mirrors the homepage gear handler so the
   // user's theme choice is honored on either entry point. Active state on

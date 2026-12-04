@@ -408,6 +408,8 @@
   let _currentBpmMult = 1.0;   // Updated by _buildUnifiedRibbon; read by _virtualBeats
   let accLoading = false;
   let transpose = 0;
+  // 簡化和弦（ribbon 下方「簡化」鈕）：卡片只顯示三和弦，給初學者練習。
+  let _simplifyChords = localStorage.getItem("livechord_simplify_chords") === "true";
   let _syncRole = "off";  // cross-device sync: off | leader | follower (set near the audio-mode block)
   let capo = 0;
   let favTracks = [];
@@ -5388,8 +5390,12 @@
   function _displayChords() {
     if (!chordData || !chordData.chords) return [];
     const shift = transpose - capo;
-    if (shift === 0) return chordData.chords;
-    return chordData.chords.map((c) => ({ ...c, chord: transposeChord(c.chord, shift) }));
+    if (shift === 0 && !_simplifyChords) return chordData.chords;
+    return chordData.chords.map((c) => {
+      let name = shift === 0 ? c.chord : transposeChord(c.chord, shift);
+      if (_simplifyChords && name && name !== "N") name = simplifyChord(name);
+      return { ...c, chord: name };
+    });
   }
 
   function buildChordDOM() {
@@ -9258,6 +9264,21 @@
     _updateKeyDisplay();
     buildChordDOM(); updateActiveChord(audio.currentTime || -1);
   });
+  const btnSimplify = $("#btnSimplifyChords");
+  if (btnSimplify) {
+    const applySimpleUI = () => {
+      btnSimplify.classList.toggle("active", _simplifyChords);
+      // 簡化模式也藏起即興提示的轉位低音 /B，卡片上只剩三和弦名稱。
+      document.body.classList.toggle("simple-chords", _simplifyChords);
+    };
+    applySimpleUI();
+    btnSimplify.addEventListener("click", () => {
+      _simplifyChords = !_simplifyChords;
+      localStorage.setItem("livechord_simplify_chords", String(_simplifyChords));
+      applySimpleUI();
+      buildChordDOM(); updateActiveChord(audio.currentTime || -1);
+    });
+  }
   if (capoSelect) capoSelect.addEventListener("change", () => {
     capo = parseInt(capoSelect.value) || 0;
     _updateKeyDisplay();

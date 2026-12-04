@@ -226,6 +226,23 @@ function transposeChord(chord, semi) {
   return r;
 }
 
+// 簡化和弦：只留三和弦（大 / m / dim / aug / sus），去掉 7、9、延伸音與分割低音，
+// 給初學者用較少的音練習。Dbm7 → Dbm、Bmaj7 → B、Eb7/G → Eb、Dm7b5 → Ddim。
+function simplifyChord(chord) {
+  if (!chord || typeof chord !== "string") return chord || "";
+  const m = chord.match(/^([A-G][b#]?)(.*?)(?:\/([A-G][b#]?))?$/);
+  if (!m) return chord;
+  const s = m[2] || "";
+  let q = "";
+  if (/^(m7b5|m7-5|ø|hdim)/i.test(s) || /^(dim|°|o(?![a-z]))/.test(s)) q = "dim";
+  else if (/^(aug|\+)/.test(s)) q = "aug";
+  else if (/^(maj|M)/.test(s)) q = "";
+  else if (/^(m|min|-)/.test(s)) q = "m";
+  else if (/sus2/.test(s)) q = "sus2";
+  else if (/sus/.test(s)) q = "sus4";
+  return m[1] + q;
+}
+
 // ---- 簡譜 ----
 
 // 固定級數拼法（與 NOTE_NAMES_DISPLAY 對齊）：1 #1 2 b3 3 4 #4 5 b6 6 b7 7，
