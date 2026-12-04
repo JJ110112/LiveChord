@@ -654,7 +654,7 @@ ${body}
       const url = URL.createObjectURL(await fr.blob());
       const a = document.createElement('a');
       a.href = url;
-      a.download = _safeFilename(opts.title) + '.mp3';
+      a.download = _safeFilename(opts.title) + (opts.simplified ? '_簡化' : '') + '.mp3';
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -804,7 +804,7 @@ ${body}
     const bytes = new Uint8Array(mthd.concat(track));
     const blob = new Blob([bytes], { type: 'audio/midi' });
     const url = URL.createObjectURL(blob);
-    const fname = `${_safeFilename(title)}_chords.mid`;
+    const fname = `${_safeFilename(title)}_chords${opts.simplified ? '_簡化' : ''}.mid`;
     const a = document.createElement('a');
     a.style.display = 'none';
     a.href = url;
@@ -1041,7 +1041,7 @@ ${body}
         sectionData: opts.sectionData,
         chordCache: opts.chordCache || {},
         transpose, capo,
-        title: opts.title,
+        title: opts.title, simplified: !!opts.simplified,
         useCurrentKey,
       };
       const modalEls = { backdrop, dlBtn };
@@ -1056,7 +1056,7 @@ ${body}
       } else if (format === 'audio') {
         try { localStorage.setItem('livechord_export_audio_balance', balRange.value); } catch (_) {}
         close();
-        _exportScoreAudio({ score, title: opts.title, balanceDb: +balRange.value });
+        _exportScoreAudio({ score, title: opts.title, balanceDb: +balRange.value, simplified: !!opts.simplified });
       } else if (format === 'pdf') {
         _exportPdf(callOpts, modalEls);
       } else {

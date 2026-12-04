@@ -443,6 +443,10 @@
   let currentSecPerBeat = 0.6; // For chord dot lighting
   let _currentBpmMult = 1.0;   // Updated by _buildUnifiedRibbon; read by _virtualBeats
   let accLoading = false;
+  // A call that arrives while a fetch is in flight (e.g. the chord version
+  // becomes known after the page-load fetch went out) re-runs when it lands,
+  // or the player keeps the accompaniment of the AI chords, not the edit.
+  let _accReloadPending = false;
   let transpose = 0;
   // 簡化和弦（ribbon 下方「簡化」鈕）：卡片只顯示三和弦，給初學者練習。
   let _simplifyChords = localStorage.getItem("livechord_simplify_chords") === "true";
@@ -3748,7 +3752,8 @@
 
   function _loadAccompaniment(forceRefresh) {
     const p = _accPath();
-    if (!p || accLoading) return;
+    if (!p) return;
+    if (accLoading) { _accReloadPending = true; return; }
     // v6: instrument axis. Guitar/uke get string-family RH events from the
     // backend; everything else (piano/accordion/arranger) keeps piano-pitch
     // events. Cache check must include instrument or a tab switch
@@ -3874,11 +3879,13 @@
       }
       accLoading = false;
       _setLoadingState(false);
+      if (_accReloadPending) { _accReloadPending = false; _loadAccompaniment(); }
     }).catch(e => {
       console.error("Accompaniment fetch error:", e);
       accData = null;
       accLoading = false;
       _setLoadingState(false);
+      if (_accReloadPending) { _accReloadPending = false; _loadAccompaniment(); }
     });
   }
 
@@ -5339,7 +5346,10 @@
             }),
           }).catch(() => {});
         } catch (_) { /* non-fatal */ }
-        // Chords loaded
+        // Chords loaded. The page-load accompaniment fetch went out before
+        // them (no chord version yet → AI chords); refetch for these. A no-op
+        // when nothing changed (cache check in _loadAccompaniment).
+        if (waterfallActive) _loadAccompaniment();
         // 載入段落 + 旋律資訊
         _loadSections(path);
         _loadMelody(path);
@@ -7878,6 +7888,7 @@
         chordData: _simplifyChords
           ? { ...chordData, chords: chordData.chords.map(c => ({ ...c, chord: simplifyChord(c.chord) })) }
           : chordData,
+        simplified: _simplifyChords,
         sectionData,
         chordCache,
         transpose,
