@@ -94,6 +94,10 @@ def eval_sections(ai_api, sec_file: Path, gt_mod, empty_dir: str) -> dict:
     algo = ai_api.compute_sections(data, official, h, human.get("path"), empty_dir)
     beat = gt_mod.median_beat(data.get("beats") or []) or 0.5
     hs = human.get("sections") or []
+    # Sections under 4 s (sub-second slivers left by old auto-imports) are not
+    # phrase answers; report such files apart so they do not swamp the score.
+    if any(float(s.get("end", 0)) - float(s.get("start", 0)) < 4.0 for s in hs):
+        row["kind"] += " (noisy)"
     row["one_beat"] = gt_mod.section_agreement(hs, algo.get("sections") or [], tol=beat)["boundary"]
     s3 = gt_mod.section_agreement(hs, algo.get("sections") or [], tol=3.0)
     row["three_s"], row["type_share"] = s3["boundary"], s3["type_share"]
