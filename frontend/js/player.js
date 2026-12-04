@@ -339,6 +339,42 @@
     return 0.25;
   }
 
+  // Melody notes carry no fingering. When the keyboard 指法 or the score 指法
+  // toggle needs them, the backend fingering engine (same call as the 五線譜
+  // export) fingers the whole melody once; _melodyNoteEvent then attaches it,
+  // so keyboard, waterfall and score all show the same finger.
+  const _melFingers = new WeakMap();
+  let _melFingerSrc = null;
+  let _melFingerPending = null;
+  function _ensureMelodyFingers() {
+    if (typeof melodyData === "undefined" || !Array.isArray(melodyData) || !melodyData.length) return;
+    if (_melFingerSrc === melodyData || _melFingerPending === melodyData) return;
+    const src = melodyData;
+    const notes = src.filter(m => Number.isFinite(+(m.pitch != null ? m.pitch : m.midi)) && +(m.pitch != null ? m.pitch : m.midi) > 0);
+    if (!notes.length) return;
+    _melFingerPending = src;
+    fetch("/api/ai/fingering", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        hand: "right",
+        notes: notes.map(m => ({ time: +(m.time != null ? m.time : m.start) || 0, pitch: Math.round(+(m.pitch != null ? m.pitch : m.midi)) })),
+      }),
+    })
+      .then(res => (res.ok ? res.json() : Promise.reject(new Error(res.status + " " + res.statusText))))
+      .then(data => {
+        _melFingerPending = null;
+        if (melodyData !== src) return;          // song / melody changed meanwhile
+        (data.fingers || []).forEach((f, i) => { if (f && notes[i]) _melFingers.set(notes[i], f); });
+        _melFingerSrc = src;
+        if (typeof _scoreRedraw === "function") _scoreRedraw();
+      })
+      .catch(e => {
+        _melFingerPending = null;
+        console.warn("[fingering] melody fingering failed", e);
+      });
+  }
+
   function _melodyNoteEvent(m) {
     const time = Number(m && (m.time != null ? m.time : m.start));
     const midi = Number(m && (m.pitch != null ? m.pitch : m.midi));
@@ -346,7 +382,7 @@
       time: Number.isFinite(time) ? time : 0,
       duration: Math.max(0.05, _melodyDuration(m)),
       pitch: Number.isFinite(midi) ? Math.round(midi) : 60,
-      finger: null,
+      finger: (m && _melFingers.get(m)) || null,
       gate_ratio: Number.isFinite(Number(m && m.gate_ratio)) ? Number(m.gate_ratio) : 1.0,
       voice_lane: "rh_melody",
       schema_version: 2,
@@ -3481,6 +3517,7 @@
          }
        }
        if (_wantRh) {
+         if (showFingering && rhContentMode !== "acc") _ensureMelodyFingers();
          // Use _resolveRhEvents() so mel / acc / both choice is respected here
          // just like the waterfall and scheduler do.
          for (const e of _resolveRhEvents()) {
@@ -7427,45 +7464,14 @@
     return (ts.numerator * (4 / ts.denominator)) * _scoreBeatSecs();
   }
 
-  let _melodyFingerCache = { src: null, fingers: null, pending: null };
-  function _fetchMelodyFingers(src, rh) {
-    if (_melodyFingerCache.pending === src || !rh.length) return;
-    _melodyFingerCache.pending = src;
-    fetch("/api/ai/fingering", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        hand: "right",
-        notes: rh.map(n => ({ time: +(n.time != null ? n.time : n.start) || 0, pitch: Math.round(+(n.pitch != null ? n.pitch : n.midi)) })),
-      }),
-    })
-      .then(res => (res.ok ? res.json() : Promise.reject(new Error(res.status + " " + res.statusText))))
-      .then(data => {
-        if (melodyData !== src) return;          // song / melody changed meanwhile
-        _melodyFingerCache = { src, fingers: data.fingers || [], pending: null };
-        _scoreRedraw();
-      })
-      .catch(e => {
-        _melodyFingerCache.pending = null;
-        console.warn("[score] melody fingering failed", e);
-      });
-  }
-
   function _gatherScoreNotes() {
     const acc = accData || {};
     if (rhContentMode === "mel" && Array.isArray(melodyData) && melodyData.length) {
       // Melody is {start, end, midi, ...}. Normalize to {time, duration, pitch}.
-      let rh = melodyData
+      const rh = melodyData
         .filter(m => Number.isFinite(+m.midi) && +m.midi > 0)
         .map(_melodyNoteEvent);
-      // Melody notes carry no fingering; the score's 指法 toggle asks the
-      // backend fingering engine once per melody (same call as the PDF export).
-      const fc = _melodyFingerCache;
-      if (fc.src === melodyData && fc.fingers && fc.fingers.length === rh.length) {
-        rh = rh.map((n, i) => (fc.fingers[i] ? Object.assign({}, n, { finger: fc.fingers[i] }) : n));
-      } else if (_scoreShowFingering) {
-        _fetchMelodyFingers(melodyData, rh);
-      }
+      if (_scoreShowFingering) _ensureMelodyFingers();
       return { rh, lh: acc.left_hand || [] };
     }
     return { rh: acc.right_hand || [], lh: acc.left_hand || [] };
