@@ -6953,6 +6953,12 @@
         const result = await API.saveChords({
           path: trackPath, key: chordData.key || "", capo: capo,
           bpm: chordData.bpm || 0, chords: _cleanChordsForSave(preview.chords),
+          // provenance → ground-truth set (tools/eval_ground_truth.py)
+          human_source: {
+            kind: "chart_import", at: new Date().toISOString(), text: ta.value,
+            beats_per_bar: Number($q(".ci-bpb").value), summary: preview.summary,
+            bar_times: preview.bar_times || [],
+          },
         });
         const url = new URL(window.location);
         if (result && result.version) url.searchParams.set("version", result.version);
@@ -7094,7 +7100,12 @@
       try {
         const res = await fetch("/api/ai/sections/feedback", {
           method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-          body: JSON.stringify({ path: trackPath, sections: preview.sections.map((x) => ({ type: x.type, start: x.start, end: x.end })) }),
+          body: JSON.stringify({
+            path: trackPath,
+            sections: preview.sections.map((x) => ({ type: x.type, start: x.start, end: x.end })),
+            // provenance → ground-truth set (tools/eval_ground_truth.py)
+            human_source: { kind: "sheet_import", at: new Date().toISOString(), text: ta.value, summary: preview.summary },
+          }),
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || `${res.status}`);

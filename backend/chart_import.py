@@ -326,4 +326,7 @@ def import_chart(text: str, chord_data: Dict, beats_per_bar: int = 4) -> Dict:
         "end": out[-1]["end"] if out else None,
         "confidence": "high" if share >= 0.6 else "medium" if share >= 0.4 else "low",
     }
-    return {"chords": out, "summary": summary}
+    # Bar lines the chart implies, in song time — ground truth for the
+    # downbeat grid (kept with the saved version, see ground_truth_eval).
+    bar_times = [round(times[i], 3) for i in range(0, len(chart), beats_per_bar)]
+    return {"chords": out, "summary": summary, "bar_times": bar_times}

@@ -237,6 +237,9 @@ class ChordSheet(BaseModel):
     capo: int = 0
     bpm: float = 0
     chords: list = []
+    # Where a human version came from (chart import: kind, at, text,
+    # beats_per_bar, summary, bar_times). Kept across later hand edits.
+    human_source: Optional[dict] = None
 
 
 _BEAT_FIELDS = ("bpm", "beats", "downbeats", "tempo_curve",
@@ -744,6 +747,10 @@ async def save_chords(sheet: ChordSheet, username: str = Depends(get_current_use
     chords_file = user_chords_dir / f"{song_hash(sheet.path)}.json"
 
     payload = sheet.model_dump()
+    if payload.get("human_source") is None:
+        payload.pop("human_source", None)       # a hand edit keeps the import's record
+    else:
+        payload["human_source"] = {**payload["human_source"], "saved_at": time.strftime("%Y-%m-%dT%H:%M:%S")}
     chords = sorted(payload.get("chords") or [],
                     key=lambda c: c.get("time", 0.0))
     MIN_GAP = 0.2

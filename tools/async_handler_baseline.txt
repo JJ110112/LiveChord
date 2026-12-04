@@ -12,7 +12,6 @@ backend/ai_api.py::generate
 backend/ai_api.py::get_human_section_authors
 backend/ai_api.py::groove
 backend/ai_api.py::jazzify
-backend/ai_api.py::sections_feedback_api
 backend/ai_api.py::suggest
 backend/ai_api.py::viterbi_decode
 backend/auth_api.py::check_is_admin

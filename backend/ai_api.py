@@ -1206,6 +1206,9 @@ class EvaluateFeedbackRequest(BaseModel):
 class SectionsFeedbackRequest(BaseModel):
     path: str
     sections: list
+    # Lead-sheet import provenance (kind, text, summary); a later hand edit
+    # without it keeps the earlier record and stamps edited_at.
+    human_source: Optional[dict] = None
     
 
 
@@ -1235,42 +1238,15 @@ async def viterbi_decode(body: ViterbiRequest):
 from auth_api import get_current_user
 from fastapi import Depends
 
-@router.get("/sections")
-def detect_sections_api(
-    path: str = Query(None, description="歌曲路徑 (可選，與 hash 二擇一)"),
-    hash: str = Query(None, description="歌曲 hash (可選，與 path 二擇一；hash mode 專用)"),
-    author: str = Query(None, description="要載入哪個使用者的標註 (可選)"),
-    username: str = Depends(get_current_user)
-):
-    """偵測段落結構（Intro/Verse/Chorus/Bridge/Outro）"""
+def compute_sections(data: dict, chords_file: Path, h: str, path: Optional[str], data_dir: str) -> dict:
+    """Section detection + loop refinement as /api/ai/sections serves it.
+    A data_dir without human_sections/<h>.json gives the purely algorithmic
+    result (tools/eval_ground_truth.py scores it against human sections)."""
     import json as _json
     from ai.section_detect import detect_sections
-
-    if hash:
-        h = hash
-    elif path:
-        from chord_cache import song_hash as get_song_hash
-        h = get_song_hash(path)
-    else:
-        return {"error": "missing path or hash"}
-    chords_file = chord_file_for(h)
-    if not chords_file.is_file():
-        return {"error": "no chord data"}
-
-    data = _json.loads(chords_file.read_text(encoding="utf-8"))
-    
-    # 決定要讀取的 Ground Truth (標註) 來源，優先讀取 author，否則讀自己的。
-    # Fallback：如果該使用者沒有針對這首歌的 human_sections 標註，就用 root DATA_DIR
-    # （讓 beta 使用者拿到跟 personal 相同的演算法偵測結果，不會因為 per-user dir
-    #  沒 MIDI feature / annotations 就退化成單一 verse）。
-    target_user = author if author else username
-    user_data_dir = DATA_DIR / "users" / target_user
-    user_human_sections = user_data_dir / "human_sections" / f"{h}.json"
-    effective_data_dir = str(user_data_dir) if user_human_sections.is_file() else str(DATA_DIR)
-
     result = detect_sections(
         data.get("chords", []), data.get("key", "C"),
-        song_hash=h, data_dir=effective_data_dir,
+        song_hash=h, data_dir=data_dir,
         fallback_data_dir=str(DATA_DIR),
         hint_bpm=data.get("bpm"),
     )
@@ -1294,7 +1270,43 @@ def detect_sections_api(
             result["analysis"]["loop_refine"] = rmeta
         except Exception as exc:
             result["analysis"]["loop_refine"] = {"applied": False, "reason": f"error: {exc}"}
+    return result
+
+
+@router.get("/sections")
+def detect_sections_api(
+    path: str = Query(None, description="歌曲路徑 (可選，與 hash 二擇一)"),
+    hash: str = Query(None, description="歌曲 hash (可選，與 path 二擇一；hash mode 專用)"),
+    author: str = Query(None, description="要載入哪個使用者的標註 (可選)"),
+    username: str = Depends(get_current_user)
+):
+    """偵測段落結構（Intro/Verse/Chorus/Bridge/Outro）"""
+    import json as _json
+
+    if hash:
+        h = hash
+    elif path:
+        from chord_cache import song_hash as get_song_hash
+        h = get_song_hash(path)
     else:
+        return {"error": "missing path or hash"}
+    chords_file = chord_file_for(h)
+    if not chords_file.is_file():
+        return {"error": "no chord data"}
+
+    data = _json.loads(chords_file.read_text(encoding="utf-8"))
+    
+    # 決定要讀取的 Ground Truth (標註) 來源，優先讀取 author，否則讀自己的。
+    # Fallback：如果該使用者沒有針對這首歌的 human_sections 標註，就用 root DATA_DIR
+    # （讓 beta 使用者拿到跟 personal 相同的演算法偵測結果，不會因為 per-user dir
+    #  沒 MIDI feature / annotations 就退化成單一 verse）。
+    target_user = author if author else username
+    user_data_dir = DATA_DIR / "users" / target_user
+    user_human_sections = user_data_dir / "human_sections" / f"{h}.json"
+    effective_data_dir = str(user_data_dir) if user_human_sections.is_file() else str(DATA_DIR)
+
+    result = compute_sections(data, chords_file, h, path, effective_data_dir)
+    if (result.get("analysis") or {}).get("mode") == "human-loop":
         # Human sections stay as saved, but serve them on the current bar grid
         # (the beat-density regularizer may have rebuilt bars[] since).
         try:
@@ -1338,7 +1350,7 @@ async def evaluate_feedback_api(body: EvaluateFeedbackRequest, username: str = D
     return {"status": "success", "message": "Feedback recorded"}
 
 @router.post("/sections/feedback")
-async def sections_feedback_api(body: SectionsFeedbackRequest, username: str = Depends(get_current_user)):
+def sections_feedback_api(body: SectionsFeedbackRequest, username: str = Depends(get_current_user)):
     """(RLHF) 接收使用者人工修正的樂句並作為 Ground Truth 保存"""
     import json as _json
     import hashlib
@@ -1355,6 +1367,17 @@ async def sections_feedback_api(body: SectionsFeedbackRequest, username: str = D
         "human_labeled": True,
         "sections": body.sections
     }
+    import time as _time
+    now = _time.strftime("%Y-%m-%dT%H:%M:%S")
+    if body.human_source:
+        data["human_source"] = {**body.human_source, "saved_at": now}
+    elif file_path.is_file():
+        try:
+            prev = _json.loads(file_path.read_text(encoding="utf-8")).get("human_source")
+            if prev:
+                data["human_source"] = {**prev, "edited_at": now}
+        except (OSError, ValueError):
+            pass
     with open(file_path, "w", encoding="utf-8") as f:
         _json.dump(data, f, ensure_ascii=False, indent=2)
     return {"status": "success", "message": f"Sections for {song_hash} saved"}
