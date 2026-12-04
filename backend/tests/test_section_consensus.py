@@ -98,3 +98,20 @@ def test_boundary_on_a_chord_change_is_anchored_by_harmony():
     secs = [{"type": "verse", "start": 50.0, "end": 66.84}, {"type": "bridge", "start": 66.84, "end": 80.0}]
     out, meta = snap_sections_to_bars(secs, bars, [{"time": 64.84}, {"time": 66.84}, {"time": 68.62}])
     assert out[1]["start"] == 66.84 and meta["chord_anchored"] == 1
+
+
+def test_boundary_on_a_beat_is_a_deliberate_pickup_and_stays():
+    """A phrase the user starts one beat before the bar line (180 Degree's
+    bridge on the pickup beat 156.82, bar line 155.94 / next 159.5) is a
+    deliberate edit on the current grid — snapping it to the bar would undo
+    it. A boundary off every beat (drawn on an old grid) still snaps."""
+    from section_consensus import snap_sections_to_bars
+    bars = [148.82, 152.38, 155.94, 159.5, 163.06]
+    beats = [155.94, 156.82, 157.72, 158.61, 159.5]
+    secs = [{"type": "chorus", "start": 123.68, "end": 156.82},
+            {"type": "bridge", "start": 156.82, "end": 166.68}]
+    out, meta = snap_sections_to_bars(secs, bars, [{"time": 155.94}, {"time": 157.72}], beats)
+    assert out[1]["start"] == 156.82 and meta["on_beat"] == 1 and not meta["applied"]
+    off = [dict(secs[0], end=156.4), dict(secs[1], start=156.4)]
+    out, meta = snap_sections_to_bars(off, bars, [{"time": 155.94}, {"time": 157.72}], beats)
+    assert out[1]["start"] == 155.94 and meta["applied"]

@@ -182,14 +182,18 @@ def apply_consensus(chords: List[Dict], sections: List[Dict], bar_sec: float):
 
 
 def snap_sections_to_bars(sections: List[Dict], bars: Optional[List[float]],
-                          chords: Optional[List[Dict]] = None):
+                          chords: Optional[List[Dict]] = None,
+                          beats: Optional[List[float]] = None):
     """Serve-time only: move each inner human section boundary onto the
     nearest bar line when within half a bar (the beat-density regularizer
     rebuilds bars[], so boundaries drawn on the old grid sit off the new one).
     The first start and last end stay; a section is never shrunk below one
     bar. A boundary that sits on a chord change (within 0.15 s) is anchored
     by the harmony and stays — there the bar grid is the suspect (Countdown's
-    bridge starts on a Bbm the rebuilt grid puts on beat 3). The saved
+    bridge starts on a Bbm the rebuilt grid puts on beat 3). So does one
+    that sits on a current beat (within 0.05 s): a phrase that starts on a
+    pickup beat was placed there on purpose (180 Degree's bridge one beat
+    before the bar line). The saved
     annotation file is not touched. Returns (sections, meta)."""
     import bisect
     grid = sorted(float(b) for b in (bars or []))
@@ -197,12 +201,17 @@ def snap_sections_to_bars(sections: List[Dict], bars: Optional[List[float]],
     if len(grid) < 2 or len(out) < 2:
         return out, {"applied": False, "moved": 0}
     onsets = sorted(float(c.get("time", 0)) for c in chords or [])
-    moved, anchored, examples = 0, 0, []
+    beat_grid = sorted(float(b) for b in (beats or []))
+    moved, anchored, on_beat, examples = 0, 0, 0, []
     for i in range(1, len(out)):
         t = float(out[i].get("start", 0))
         jo = bisect.bisect_left(onsets, t)
         if any(0 <= x < len(onsets) and abs(onsets[x] - t) <= 0.15 for x in (jo - 1, jo)):
             anchored += 1
+            continue
+        jb = bisect.bisect_left(beat_grid, t)
+        if any(0 <= x < len(beat_grid) and abs(beat_grid[x] - t) <= 0.05 for x in (jb - 1, jb)):
+            on_beat += 1
             continue
         if abs(float(out[i - 1].get("end", t)) - t) > 0.05:   # not a shared boundary
             continue
@@ -218,7 +227,7 @@ def snap_sections_to_bars(sections: List[Dict], bars: Optional[List[float]],
         out[i]["start"] = out[i - 1]["end"] = round(near, 3)
         moved += 1
         examples.append({"from": round(t, 2), "to": round(near, 2)})
-    return out, {"applied": bool(moved), "moved": moved, "chord_anchored": anchored, "examples": examples[:10]}
+    return out, {"applied": bool(moved), "moved": moved, "chord_anchored": anchored, "on_beat": on_beat, "examples": examples[:10]}
 
 
 def load_human_sections(data_dir: Path, username: Optional[str], song_hash: str) -> List[Dict]:
@@ -235,7 +244,7 @@ def maybe_consensus_for_serve(chord_data: Dict, sections: List[Dict]) -> Dict:
     if not sections:
         return chord_data
     sections, _ = snap_sections_to_bars(sections, chord_data.get("bars") or chord_data.get("downbeats"),
-                                        chord_data.get("chords"))
+                                        chord_data.get("chords"), chord_data.get("beats"))
     try:
         new_chords, meta = apply_consensus(chord_data.get("chords") or [], sections, _bar_seconds(chord_data))
         if meta.get("applied"):

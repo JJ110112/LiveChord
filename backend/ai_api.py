@@ -1303,7 +1303,8 @@ def detect_sections_api(
             served = _json.loads(chords_file.read_text(encoding="utf-8"))
             apply_serve_pipeline(served, chords_file, path or served.get("path") or "")
             result["sections"], result["analysis"]["bar_snap"] = snap_sections_to_bars(
-                result.get("sections", []), served.get("bars") or served.get("downbeats"), served.get("chords"))
+                result.get("sections", []), served.get("bars") or served.get("downbeats"), served.get("chords"),
+                served.get("beats"))
         except Exception as exc:
             result["analysis"]["bar_snap"] = {"applied": False, "reason": f"error: {exc}"}
     result["path"] = path
