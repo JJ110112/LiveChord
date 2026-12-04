@@ -268,6 +268,82 @@ def _occurrences(toks: List[Dict], loop: tuple, used: List[bool]):
     return occ
 
 
+# Fuzzy repeats (section detection only): when exact loops explain little of
+# the song (verses / choruses that repeat with small chord variations — 180
+# Degree: Dbm7/Gb7 Bmaj7 … vs Dbm7 Bmaj7/Emaj7 …, zero exact loops), find
+# stretches of 4–12 bars whose slots mostly agree. Measured on 16 clean human
+# section files: boundary F at ±3 s 0.44 → 0.50, 180 Degree 0 → 0.75.
+_FUZZY_GATE = 0.3        # run only when exact loops explain less than this
+_FUZZY_SIM = 0.7         # mean slot similarity for two stretches to count as a repeat
+_FUZZY_MIN_BARS = 4
+_FUZZY_MAX_BARS = 12
+
+
+def _slot_sim(a: str, b: str) -> float:
+    if a == b:
+        return 1.0
+    x, y = _fam_split(a), _fam_split(b)
+    return 0.6 if x and y and x[0] == y[0] else 0.0
+
+
+def _fuzzy_repeats(toks: List[Dict], total: float, max_patterns: int = 3) -> List[Dict]:
+    """Repeated stretches (≥2 non-overlapping occurrences) in the same shape as
+    analyze_progression patterns (occurrences / loop_bars / coverage)."""
+    n = len(toks)
+    if n < 8 or total <= 0:
+        return []
+    import numpy as np
+    seq = [t["fam"] for t in toks]
+    sb = toks[0].get("step_bars", 1.0)
+    fams = sorted(set(seq))
+    fs = np.array([[_slot_sim(x, y) for y in fams] for x in fams])
+    ix = np.array([fams.index(f) for f in seq])
+    S = fs[ix][:, ix]
+    # C[i+1, j+1] = S[i, j] + C[i, j]: window sums along diagonals in O(1).
+    C = np.zeros((n + 1, n + 1))
+    for k in range(n):
+        C[k + 1, 1:] = S[k] + C[k, :-1]
+    used = np.zeros(n, dtype=bool)
+    out: List[Dict] = []
+    for _ in range(max_patterns):
+        best = None
+        cu = np.concatenate([[0], np.cumsum(used)])
+        for p in range(int(_FUZZY_MAX_BARS / sb), int(_FUZZY_MIN_BARS / sb) - 1, -1):
+            m = n - p + 1
+            if m < p + 1:
+                continue
+            win = (C[p:p + m, p:p + m] - C[:m, :m]) / p          # win[i, j] = mean sim of windows i, j
+            free = (cu[p:p + m] - cu[:m]) == 0
+            ok = (win >= _FUZZY_SIM) & free[None, :] & free[:, None]
+            for i in np.flatnonzero(free & (ok.sum(axis=1) > 1)):
+                if best is not None and best[0] >= p * (1 + (m - i - 1) // p):
+                    continue   # cannot beat the current best from here
+                occ = [int(i)]
+                for j in np.flatnonzero(ok[i, i + p:]) + i + p:
+                    if j >= occ[-1] + p:
+                        occ.append(int(j))
+                # Score = matched bars (sum of similarities), not window length:
+                # a window slid a few bars off the phrase drags in mismatching
+                # bars (the intro, the next section) and scores lower.
+                score = p * (1 + float(sum(win[i, j] for j in occ[1:])))
+                if len(occ) >= 2 and (best is None or score > best[0]):
+                    best = (score, p, occ)
+        if not best:
+            break
+        _, p, occ = best
+        for i in occ:
+            used[i:i + p] = True
+        out.append({
+            "fuzzy": True,
+            "chords": [t["name"] for t in toks[occ[0]:occ[0] + p]],
+            "loop_bars": round(p * sb, 1),
+            "occurrences": [{"start": round(toks[i]["start"], 2), "end": round(toks[i + p - 1]["end"], 2), "transpose": 0} for i in occ],
+            "count": len(occ),
+            "coverage": round(sum(toks[i + p - 1]["end"] - toks[i]["start"] for i in occ) / total, 3),
+        })
+    return sorted(out, key=lambda x: -x["coverage"])
+
+
 def _known_name(loop: tuple):
     key = "-".join(loop)
     if key in KNOWN_PROGRESSIONS:
@@ -351,14 +427,21 @@ def analyze_progression(chords: List[Dict], key: str = "C", downbeats: Optional[
     patterns.sort(key=lambda x: -x["coverage"])
     # Phrase boundary candidates: every loop occurrence start (階段 2 input).
     bounds = sorted({o["start"] for pt in patterns for o in pt["occurrences"]})
+    explained = round(sum(p["coverage"] for p in patterns), 3)
+    extra = {}
+    if explained < _FUZZY_GATE:
+        rep = _fuzzy_repeats(toks, total)
+        if sum(r["coverage"] for r in rep) > explained:
+            extra["repeats"] = rep   # section refinement only; the loop UI keeps `patterns`
     return {
+        **extra,
         "key": key,
         "bar_seconds": round(bar_sec, 3),
         "duration": round(total, 2),
         "tokens": len(toks),
         "patterns": patterns,
         "phrase_boundaries": [round(b, 2) for b in bounds],
-        "explained": round(sum(p["coverage"] for p in patterns), 3),
+        "explained": explained,
     }
 
 

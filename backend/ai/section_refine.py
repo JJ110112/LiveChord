@@ -52,11 +52,14 @@ def _dominant_pattern(patterns: List[Dict], s0: float, s1: float) -> Tuple[int, 
 
 def refine_sections(sections: List[Dict], analysis: Dict, bars: Optional[List[float]] = None,
                     chords: Optional[List[Dict]] = None, melody: Optional[List[Dict]] = None) -> Tuple[List[Dict], Dict]:
-    patterns = (analysis or {}).get("patterns") or []
+    # Fuzzy repeats (progression_pattern._fuzzy_repeats) stand in for loops
+    # when exact loops explain little of the song.
+    repeats = (analysis or {}).get("repeats")
+    patterns = repeats or (analysis or {}).get("patterns") or []
     loop_starts = sorted({float(o["start"]) for p in patterns for o in p.get("occurrences", [])})
     bar_sec = float((analysis or {}).get("bar_seconds") or 0) or 2.0
     bar_lines = [float(b) for b in (bars or [])]
-    meta: Dict = {"applied": False, "snapped": 0, "split": 0, "dropped": 0, "loop_starts": len(loop_starts)}
+    meta: Dict = {"applied": False, "snapped": 0, "split": 0, "dropped": 0, "loop_starts": len(loop_starts), "fuzzy_repeats": bool(repeats)}
     if not sections or (not loop_starts and not bar_lines):
         meta["reason"] = "no-structure"
         return sections, meta
