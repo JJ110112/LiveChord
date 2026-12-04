@@ -7863,6 +7863,13 @@
       if (!window.ChordExporter || !window.ChordExporter.openModal) {
         showToast("ChordExporter not loaded", 2000); return;
       }
+      // 五線譜 PDF takes its notes from the accompaniment: right after 簡化 is
+      // toggled the loaded one may still be the other chords' — fetch it first.
+      if (accData && !!accData._simple !== _simplifyChords) {
+        _loadAccompaniment();
+        showToast(_t("toast.midi.regenerating"));
+        return;
+      }
       // Close any open Tools popup so the modal isn't covered by it.
       document.querySelectorAll(".tb-item.open").forEach(i => i.classList.remove("open"));
       window.ChordExporter.openModal({
