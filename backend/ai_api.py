@@ -1526,10 +1526,11 @@ def get_accompaniment(
     instrument: str = Query(default="piano", description="樂器: piano/guitar/ukulele (v6: 弦樂器產生 string-family 事件)"),
     nocache: int = Query(default=0, description="1=強制重新生成（刪除快取）"),
     simplify: int = Query(default=0, description="1=簡化和弦（三和弦、去轉位低音）後再生成"),
+    version: str = Query(default=None, description="和弦版本：使用者名稱＝用他的手動校正和弦；省略/official＝AI 和弦"),
 ):
     """生成伴奏（左右手 MIDI events + 指法 + 踏板 + 力度），含快取"""
     import json as _json
-    import hashlib, os
+    import hashlib, os, re
 
     ACC_DIR = DATA_DIR / "accompaniments"
     ACC_DIR.mkdir(parents=True, exist_ok=True)
@@ -1556,7 +1557,23 @@ def get_accompaniment(
     # "s2": guitar/ukulele shapes fixed (chord_diagrams F-family barres etc.)
     # — new string-instrument cache files without invalidating piano caches.
     shape_tag = "_s2" if instrument in ("guitar", "ukulele") else ""
-    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}{shape_tag}{simple_tag}_{ACC_ENGINE_VERSION}.json"
+    # The version the player shows (a user's hand-edited chords): generate
+    # from those chords, and key the cache by their content so an edit
+    # regenerates instead of serving the accompaniment of the old chords.
+    user_chords = None
+    if version and version != "official" and len(version) <= 64 and re.fullmatch(r"[\w\-]+(\.[\w\-]+)*", version):
+        user_file = DATA_DIR / "users" / version / "chords" / f"{h}.json"
+        if user_file.is_file():
+            try:
+                user_chords = _json.loads(user_file.read_text(encoding="utf-8")).get("chords") or None
+            except Exception:
+                user_chords = None
+    user_tag = ""
+    if user_chords:
+        sig = _json.dumps([[round(float(c.get("time", 0)), 3), round(float(c.get("end", 0) or 0), 3),
+                            c.get("chord", "")] for c in user_chords])
+        user_tag = "_u" + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:10]
+    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}{shape_tag}{simple_tag}{user_tag}_{ACC_ENGINE_VERSION}.json"
 
     # nocache: 清除此歌所有伴奏快取
     if nocache:
@@ -1585,6 +1602,8 @@ def get_accompaniment(
 
     chord_data = _json.loads(chords_file.read_text(encoding="utf-8"))
     chords = chord_data.get("chords", [])
+    if user_chords:
+        chords = user_chords   # tempo / beats / meter still come from the analysis
     if not chords:
         return {"error": "empty chords", "left_hand": [], "right_hand": []}
     if simplify:
@@ -1663,6 +1682,7 @@ def get_accompaniment(
     result["genre"] = genre
     result["melody_trust"] = melody_trust_meta
     result["simplified"] = bool(simplify)
+    result["chord_version"] = version if user_chords else "official"
     # Phase 2: stamp source beat version so player / downstream can detect
     # stale acc when the chord JSON's beats[] has been regenerated.
     result["source_beat_version"] = beat_version

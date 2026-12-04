@@ -3736,6 +3736,16 @@
     img.src = url;
   }
 
+  function _accChordSig(ver) {
+    const cs = (chordData && chordData.chords) || [];
+    let h = 0;
+    for (const c of cs) {
+      const s = `${(+c.time || 0).toFixed(2)}|${c.chord || ""};`;
+      for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+    }
+    return `${ver}:${cs.length}:${h}`;
+  }
+
   function _loadAccompaniment(forceRefresh) {
     const p = _accPath();
     if (!p || accLoading) return;
@@ -3753,11 +3763,19 @@
     // until the user manually toggles tabs.
     const _STRING_TAB_IDS = ["guitar", "ukulele"];
     const inst = _STRING_TAB_IDS.includes(activeTab) ? activeTab : "piano";
+    // The chords the cards show: a user's edited version is sent to the
+    // backend, and any change to them (an edit autosaved, a version switch)
+    // must refetch, or the accompaniment keeps playing the old chords.
+    // try: currentChordVersion is declared further down (TDZ on an early call).
+    let chordVer = "official";
+    try { chordVer = currentChordVersion || (chordData && chordData.current_version) || "official"; } catch (_) {}
+    const chordSig = _accChordSig(chordVer);
     if (!forceRefresh && accData
         && accData._style === teachStyle
         && accData._level === teachLevel
         && accData._instrument === inst
-        && !!accData._simple === _simplifyChords) return;
+        && !!accData._simple === _simplifyChords
+        && accData._chordSig === chordSig) return;
     // v6: instrument changed (piano↔guitar/uke) → clear immediately so the
     // current tab doesn't draw the previous tab's events for the ~1 RTT it
     // takes the new fetch to land. Style/level changes are same-instrument
@@ -3777,6 +3795,7 @@
     if (forceRefresh) url += "&nocache=1";
     // 簡化: generate from the triads the cards show (own cache file server-side).
     if (_simplifyChords) url += "&simplify=1";
+    if (chordVer !== "official") url += `&version=${encodeURIComponent(chordVer)}`;
     fetch(url).then(r => r.json()).then(data => {
       if (data.error) {
         console.warn("Accompaniment:", data.error);
@@ -3786,6 +3805,7 @@
         data._level = teachLevel;
         data._instrument = inst;
         data._simple = _simplifyChords;
+        data._chordSig = chordSig;
         // Stamp the canonical instrument the backend actually generated for,
         // so string-instrument.js can verify before consuming events. Backend
         // also returns this field; trust it over the request param in case
@@ -5124,6 +5144,7 @@
               _setLoadingState(true, _t("loading.version_switch_title"), _t("loading.version_switch_detail", { name: ver.name }));
               try { await loadChords(path, currentChordVersion); }
               finally { _setLoadingState(false); }
+              if (waterfallActive) _loadAccompaniment();   // this version's chords
               if (window._updateEditLink) window._updateEditLink();
           });
           listEl.appendChild(item);
@@ -6513,6 +6534,7 @@
           if (window._updateEditLink) window._updateEditLink();
         }
         showToast(_t("toast.corr.autosaved"), 1500);
+        if (waterfallActive) _loadAccompaniment();   // play the edited chords
       } catch (err) {
         showToast(_t("toast.corr.autosave_failed", { err: err.message }), 3000);
       }
