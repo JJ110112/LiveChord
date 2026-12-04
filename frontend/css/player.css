@@ -3509,6 +3509,25 @@ body.no-score #scoreLayer { display: none !important; }
     padding-right: 2px;
   }
   .ribbon-v-track.bar-grid > .rv-item.bg-one-beat { padding-left: 2px; }
+  /* Current-beat cell (player.js _updateBeatCell). The card sits 6px in from
+     its first grid line and 3px short of its last, so one cell is
+     (100% + 9px) / span wide, offset -6px. z-index -1 keeps it under the
+     card's content (the active card is its own stacking context). */
+  .ribbon-v-track.bar-grid > .rv-item { position: relative; }
+  .ribbon-v-track.bar-grid > .rv-item.active { isolation: isolate; }
+  .ribbon-v-track.bar-grid > .rv-item > .rv-beat-hl { display: none; }
+  .ribbon-v-track.bar-grid > .rv-item.active > .rv-beat-hl:not([hidden]) {
+    display: block;
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: calc(var(--bi, 0) * (100% + 9px) / var(--bg-span, 1) - 6px);
+    width: calc((100% + 9px) / var(--bg-span, 1));
+    background: var(--phrase-color, var(--accent));
+    opacity: 0.22;
+    z-index: -1;
+    pointer-events: none;
+  }
   /* Phrase label lines up with the chord-name text, clear of the bar line
      (at left 8px it sat on the card edge once .active scales the card). */
   .ribbon-v-track.bar-grid > .rv-item > .rv-grid-phrase { left: 20px; }

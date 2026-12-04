@@ -6058,6 +6058,32 @@
     return out;
   }
 
+  // Bar grid: shade the beat cell under the playhead inside the active card
+  // (Chordify-style). Beat k of the card = beats[] passed since the card's
+  // start; the cell is placed with the card's --bg-span (CSS). Hidden past
+  // the card's span (a chord clipped at the row end).
+  function _updateBeatCell(t) {
+    if (!unifiedRibbonTrack.classList.contains("bar-grid")) return;
+    if (!(activeChordIdx >= 0 && activeChordIdx < ribbonElements.length)) return;
+    const el = ribbonElements[activeChordIdx];
+    const beats = chordData && Array.isArray(chordData.beats) ? chordData.beats : [];
+    const start = parseFloat(el.dataset.time);
+    const span = parseInt(el.style.getPropertyValue("--bg-span"), 10) || 1;
+    let k = -1;
+    for (let i = 0; i < beats.length && beats[i] <= t + 0.001; i++) {
+      if (beats[i] >= start - 0.08) k++;
+    }
+    let hl = el.querySelector(":scope > .rv-beat-hl");
+    if (!hl) {
+      hl = document.createElement("div");
+      hl.className = "rv-beat-hl";
+      el.insertBefore(hl, el.firstChild);
+    }
+    k = Math.max(0, k);
+    hl.style.setProperty("--bi", String(k));
+    hl.hidden = k >= span;
+  }
+
   function _updateBeatDots(t) {
     if (activeChordIdx >= 0 && activeChordIdx < ribbonElements.length) {
       const el = ribbonElements[activeChordIdx];
@@ -6116,6 +6142,7 @@
       updateActiveChord(t);
       _chordSpeechTick(t);
       _updateBeatDots(t);
+      _updateBeatCell(t);
       _updateKeyDisplay(t);
       if (activeTab === "piano") {
         update88Piano(t);
@@ -6142,6 +6169,7 @@
     _updateDynamicBpmLabel(t);
     updateActiveChord(t);
     _updateBeatDots(t);
+    _updateBeatCell(t);
     if (activeTab === "piano") { update88Piano(t); drawWaterfall(t); }
     if (typeof _updateScore === "function") _updateScore(t);
   });
@@ -6158,6 +6186,7 @@
     // but wrong for seek events — the user just moved the playhead and
     // expects the chord display to follow.
     updateActiveChord(t, true);
+    _updateBeatCell(t);
     if (activeTab === "piano") { piano88LastIdx = -1; update88Piano(t); drawWaterfall(t); }
     // Score: a large seek may land outside the current page → force a redraw
     // so the new page renders before the cursor jumps. Without this the
