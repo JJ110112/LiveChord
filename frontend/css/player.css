@@ -3508,7 +3508,11 @@ body.no-score #scoreLayer { display: none !important; }
     padding-left: 10px;   /* left-aligned content: clear of the bar line + active-name pill */
     padding-right: 2px;
   }
-  .ribbon-v-track.bar-grid > .rv-item.bg-one-beat { padding-left: 2px; }  /* 1-beat cell (28 px at 1280 wide): keep room for the name */
+  .ribbon-v-track.bar-grid > .rv-item.bg-one-beat { padding-left: 2px; }
+  /* Phrase label lines up with the chord-name text, clear of the bar line
+     (at left 8px it sat on the card edge once .active scales the card). */
+  .ribbon-v-track.bar-grid > .rv-item > .rv-grid-phrase { left: 20px; }
+  .ribbon-v-track.bar-grid > .rv-item.bg-one-beat > .rv-grid-phrase { left: 4px; }  /* 1-beat cell (28 px at 1280 wide): keep room for the name */
   .ribbon-v-track.bar-grid > .rv-item .rv-chord-name {
     max-width: 100%;
     padding-left: 2px;
