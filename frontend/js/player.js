@@ -3756,7 +3756,8 @@
     if (!forceRefresh && accData
         && accData._style === teachStyle
         && accData._level === teachLevel
-        && accData._instrument === inst) return;
+        && accData._instrument === inst
+        && !!accData._simple === _simplifyChords) return;
     // v6: instrument changed (piano↔guitar/uke) → clear immediately so the
     // current tab doesn't draw the previous tab's events for the ~1 RTT it
     // takes the new fetch to land. Style/level changes are same-instrument
@@ -3774,6 +3775,8 @@
     // 1+3 selection generated strum instead of the arpeggio idiom.
     let url = `/api/ai/accompaniment?path=${encodeURIComponent(p)}&style=${encodeURIComponent(teachStyle)}&level=${encodeURIComponent(teachLevel)}&instrument=${encodeURIComponent(inst)}`;
     if (forceRefresh) url += "&nocache=1";
+    // 簡化: generate from the triads the cards show (own cache file server-side).
+    if (_simplifyChords) url += "&simplify=1";
     fetch(url).then(r => r.json()).then(data => {
       if (data.error) {
         console.warn("Accompaniment:", data.error);
@@ -3782,6 +3785,7 @@
         data._style = teachStyle;
         data._level = teachLevel;
         data._instrument = inst;
+        data._simple = _simplifyChords;
         // Stamp the canonical instrument the backend actually generated for,
         // so string-instrument.js can verify before consuming events. Backend
         // also returns this field; trust it over the request param in case
@@ -9350,6 +9354,7 @@
       applySimpleUI();
       buildChordDOM(); updateActiveChord(audio.currentTime || -1);
       _scoreRedraw();
+      if (waterfallActive) _loadAccompaniment();
     });
   }
   if (capoSelect) capoSelect.addEventListener("change", () => {

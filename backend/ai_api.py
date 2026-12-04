@@ -1525,6 +1525,7 @@ def get_accompaniment(
     section_type: str = Query(default="default", description="段落類型: intro/verse/chorus/bridge/outro/default"),
     instrument: str = Query(default="piano", description="樂器: piano/guitar/ukulele (v6: 弦樂器產生 string-family 事件)"),
     nocache: int = Query(default=0, description="1=強制重新生成（刪除快取）"),
+    simplify: int = Query(default=0, description="1=簡化和弦（三和弦、去轉位低音）後再生成"),
 ):
     """生成伴奏（左右手 MIDI events + 指法 + 踏板 + 力度），含快取"""
     import json as _json
@@ -1551,7 +1552,8 @@ def get_accompaniment(
     if instrument == "piano" and midi_source.is_file():
         return _json.loads(midi_source.read_text(encoding="utf-8"))
 
-    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}_{ACC_ENGINE_VERSION}.json"
+    simple_tag = "_simple" if simplify else ""
+    cache_file = ACC_DIR / f"{h}_{style}_{level}_{section_type}_{instrument}{simple_tag}_{ACC_ENGINE_VERSION}.json"
 
     # nocache: 清除此歌所有伴奏快取
     if nocache:
@@ -1582,6 +1584,11 @@ def get_accompaniment(
     chords = chord_data.get("chords", [])
     if not chords:
         return {"error": "empty chords", "left_hand": [], "right_hand": []}
+    if simplify:
+        # 簡化: the player shows triads without slash bass, so the
+        # accompaniment plays the same chords (sections / pedal follow too).
+        from ai.chord_simplify import simplify_chord
+        chords = [{**c, "chord": simplify_chord(c.get("chord", ""))} for c in chords]
 
     # Phase 2: dynamic-beat fields. Older chord JSONs (pre Phase 1 deploy)
     # don't have these — generators fall back to scalar bpm.
@@ -1652,6 +1659,7 @@ def get_accompaniment(
     result["bpm"] = round(bpm, 1)
     result["genre"] = genre
     result["melody_trust"] = melody_trust_meta
+    result["simplified"] = bool(simplify)
     # Phase 2: stamp source beat version so player / downstream can detect
     # stale acc when the chord JSON's beats[] has been regenerated.
     result["source_beat_version"] = beat_version

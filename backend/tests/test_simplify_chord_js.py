@@ -47,5 +47,18 @@ class SimplifyChordTest(unittest.TestCase):
         self.assertEqual(simplify(["C", "Abm", "N"]), {"C": "C", "Abm": "Abm", "N": "N"})
 
 
+    def test_backend_twin_agrees_with_the_player(self):
+        # /api/ai/accompaniment?simplify=1 simplifies server-side; if the two
+        # drifted, the accompaniment would play a different chord than the card.
+        import sys
+        sys.path.insert(0, str(JS.parents[2] / "backend"))
+        from ai.chord_simplify import simplify_chord
+        names = ["Dbm7", "Bmaj7", "Eb7/G", "Fm6", "G9", "Cadd9", "F#m7", "CmMaj7", "BbM7",
+                 "Dm7b5", "Cdim7", "Co7", "Caug", "Ebsus4", "Csus2", "Gb7sus4", "C", "Abm",
+                 "N", "C/E", "Am/G", "E+", "Bø7", "C-7"]
+        js = simplify(names)
+        self.assertEqual({n: simplify_chord(n) for n in names}, js)
+
+
 if __name__ == "__main__":
     unittest.main()
