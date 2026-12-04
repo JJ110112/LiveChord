@@ -209,6 +209,75 @@ _MEL_EXTEND_MIN = 0.65     # each gap-opening bar this similar to some verse bar
 _MEL_EXTEND_MAX_BARS = 8
 
 
+def _order_verse_chorus(patterns: List[Dict], loop_type: Dict[int, str], meta: Dict) -> None:
+    """Of the two main repeated phrases, the one heard first is the verse and
+    the other the chorus. Detector votes and coverage rank both swap them
+    (180 Degree: the chorus repeats longer, so it became the main loop and
+    was called verse). Only for two phrases that each come back and
+    alternate (first A before first B, and a B before the last A)."""
+    if len(patterns) < 2:
+        return
+    occ = [sorted(float(o["start"]) for o in p.get("occurrences", [])) for p in patterns[:2]]
+    if min(len(o) for o in occ) < 2:
+        return
+    a, b = (0, 1) if occ[0][0] < occ[1][0] else (1, 0)
+    if not occ[b][0] < occ[a][-1]:
+        return   # A A … B B: not a verse/chorus alternation
+    if loop_type.get(a) != "verse" or loop_type.get(b) != "chorus":
+        meta["verse_chorus_by_order"] = {"verse_loop": a, "chorus_loop": b,
+                                         "was": [loop_type.get(a), loop_type.get(b)]}
+        loop_type[a], loop_type[b] = "verse", "chorus"
+
+
+_MEL_CHORUS_LINK = 0.6     # two occurrences of the one loop this alike in melody sing the same tune
+_MEL_CHORUS_MARGIN = 0.1   # … and their tune must stand apart from the rest by this much
+
+
+def _melody_chorus(events, loop_type: Dict[int, str], mel, meta: Dict) -> Dict:
+    """One chord loop under the whole song (K-pop / dance pop: BBG runs the
+    same 8 bars for verse and chorus) leaves chords no way to tell verse from
+    chorus — every phrase came out 主歌. The chorus is the tune that keeps
+    coming back: occurrences whose melodies match each other clearly better
+    than they match the rest, not including the first sung occurrence (the
+    first verse), are the chorus. Occurrences before the first sung one
+    (no melody at all) are the intro. Returns {(start, end): type}."""
+    if mel is None or loop_type.get(0) != "verse" or any(t == "chorus" for k, t in loop_type.items() if k != -1):
+        return {}
+    occ = [(a, b) for a, b, i in events if i == 0]
+    sims = [[mel.segment_sim(x, y) for y in occ] for x in occ]
+    sung = [k for k in range(len(occ)) if max(sims[k][j] for j in range(len(occ)) if j != k) > 0.1] if len(occ) > 1 else []
+    if len(sung) < 4:
+        return {}
+    # Largest group linked by similar melody (connected components).
+    seen, best = set(), []
+    for k in sung:
+        if k in seen:
+            continue
+        comp, stack = [], [k]
+        seen.add(k)
+        while stack:
+            u = stack.pop()
+            comp.append(u)
+            for v in sung:
+                if v not in seen and sims[u][v] >= _MEL_CHORUS_LINK:
+                    seen.add(v)
+                    stack.append(v)
+        if len(comp) > len(best):
+            best = comp
+    rest = [k for k in sung if k not in best]
+    if len(best) < 2 or not rest or sung[0] in best:
+        return {}
+    inner = sum(sims[u][v] for u in best for v in best if u != v) / (len(best) * (len(best) - 1))
+    cross = sum(sims[u][v] for u in best for v in rest) / (len(best) * len(rest))
+    if inner - cross < _MEL_CHORUS_MARGIN:
+        return {}
+    meta["melody_chorus"] = {"starts": [round(occ[k][0], 2) for k in sorted(best)],
+                             "inner": round(inner, 2), "cross": round(cross, 2)}
+    labels = {occ[k]: "chorus" for k in best}
+    labels.update({occ[k]: "intro" for k in range(sung[0])})
+    return labels
+
+
 def _structure_first(secs: List[Dict], patterns: List[Dict], bar_sec: float, chords: Optional[List[Dict]] = None,
                      mel=None, meta: Optional[Dict] = None) -> Optional[List[Dict]]:
     chords = chords or []
@@ -241,6 +310,7 @@ def _structure_first(secs: List[Dict], patterns: List[Dict], bar_sec: float, cho
                     votes[mt] = votes.get(mt, 0.0) + (o["end"] - o["start"])
             t = max(votes.items(), key=lambda kv: kv[1])[0] if votes else None
         loop_type[i] = t or _RANK_LABELS[min(i, len(_RANK_LABELS) - 1)]
+    _order_verse_chorus(patterns, loop_type, meta)
 
     events = sorted((o["start"], o["end"], i, o.get("transpose", 0)) for i, p in enumerate(patterns) for o in p.get("occurrences", []))
     song_end_hint = float(secs[-1]["end"])
@@ -300,6 +370,10 @@ def _structure_first(secs: List[Dict], patterns: List[Dict], bar_sec: float, cho
     if forced_chorus:
         meta["climax_restatements"] = [{"start": round(a, 2), "end": round(b, 2)} for a, b in forced_chorus]
     events = [(a, b, i) for a, b, i, _ in events]
+    chorus_occ = _melody_chorus(events, loop_type, mel, meta)
+    # The verse tune is what the verses sing, not the occurrences just
+    # recognised as chorus.
+    anchors = [x for x in anchors if x not in chorus_occ]
     out: List[Dict] = []
     cursor = float(secs[0]["start"])
     song_end = float(secs[-1]["end"])
@@ -335,7 +409,7 @@ def _structure_first(secs: List[Dict], patterns: List[Dict], bar_sec: float, cho
             out[-1]["end"] = round(a, 2)     # absorb a sub-2-bar gap into the previous section
         if i == -1:
             chorus_bags.append(_chord_bag(chords, a, b))
-        add(a, b, loop_type[i])
+        add(a, b, chorus_occ.get((a, b), loop_type[i]))
         cursor = b
     if song_end - cursor >= bar_sec * _MIN_SECTION_BARS:
         add(cursor, song_end, "outro")
@@ -354,6 +428,8 @@ def _structure_first(secs: List[Dict], patterns: List[Dict], bar_sec: float, cho
                 continue
             if k == len(out) - 1:
                 continue  # an outro that re-sings the verse tune is still the outro
+            if any(abs(float(cur["start"]) - a) < 0.05 for (a, _), t in chorus_occ.items() if t == "chorus"):
+                continue  # a loop occurrence the melody already called chorus, not a gap
             g0, g1 = float(cur["start"]), float(cur["end"])
             i0 = mel.bar_index(g0)
             # Walk bar by bar while each bar still matches some verse bar.
