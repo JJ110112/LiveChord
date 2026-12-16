@@ -79,6 +79,25 @@ $changed = (Nuc "diff --name-only $oldHead $newHead") -split "`r?`n" | Where-Obj
 $needRestart = [bool]($changed | Where-Object {
     ($_ -match '^backend/.+\.py$' -and $_ -notmatch '^backend/tests/') -or $_ -match '^backend/requirements.*\.txt$'
 })
+# Untracked files on the NUC that sit where an incoming file will land make `git pull` abort.
+# Detect that up front (also in -DryRun) instead of failing halfway.
+$collide = @()
+$paths = @($changed | Where-Object { $_ -notmatch '\s' })
+if ($paths.Count -gt 0 -and $paths.Count -le 150) {
+    $coll = Nuc ('ls-files --others --exclude-standard -- ' + ($paths -join ' '))
+    if ($coll) { $collide = @($coll -split "`r?`n" | Where-Object { $_ }) }
+}
+if ($collide.Count -gt 0) {
+    Write-Host 'ABORT: untracked files on the NUC are in the way of this pull:' -ForegroundColor Red
+    foreach ($c in $collide) {
+        $win = $c -replace '/', '\'
+        Write-Host "  $c"
+        Write-Host ('    keep a copy : ssh {0} "ren {1}\{2} {3}.nuc-bak"' -f $NucHost, $NucRepo, $win, (Split-Path $win -Leaf))
+    }
+    Write-Host 'If the file is NOT already in git with the same content, commit it on the NUC dev worktree first. Then re-run.' -ForegroundColor Yellow
+    exit 1
+}
+
 $jsCssChanged  = [bool]($changed | Where-Object { $_ -match '^frontend/(js|css)/' })
 $htmlChanged   = [bool]($changed | Where-Object { $_ -match '^frontend/[^/]+\.html$' })
 
