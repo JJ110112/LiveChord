@@ -9,6 +9,7 @@
   const listEl = document.getElementById("jamTracksList");
   const playSeq = document.getElementById("jamPlaySeq");
   const playShuffle = document.getElementById("jamPlayShuffle");
+  const playCircle = document.getElementById("jamPlayCircle");
   const addFolderBtn = document.getElementById("btnFolderAddJam");
   if (!section || !styleSelect || !listEl) return;
 
@@ -59,6 +60,19 @@
 
   async function playStyle(mode) {
     const style = styleSelect.value || "";
+    if (mode === "circle") {
+      // Circle of fifths: the server orders the whole style; start from its first song.
+      try {
+        const seed = _seed(style, "circle");
+        const data = await API.playlist({ source: "jam", style, mode: "circle", seed, limit: 1 });
+        const first = (data.tracks || [])[0];
+        if (!first) { showToast(_t("toast.queue.empty"), 2500); return; }
+        goPlayer(first.path, _queue(style, "circle", data.seed || seed));
+      } catch (err) {
+        showToast(_t("toast.queue.failed", { err: (err && err.message) || String(err) }), 3500);
+      }
+      return;
+    }
     // Keep the queue seed aligned with the rendered list so play always
     // starts from a song the user can already see on screen.
     if (mode === "shuffle" || !currentTracks.length) {
@@ -282,6 +296,10 @@
       if (playShuffle) playShuffle.addEventListener("click", (e) => {
         e.preventDefault();
         playStyle("shuffle");
+      });
+      if (playCircle) playCircle.addEventListener("click", (e) => {
+        e.preventDefault();
+        playStyle("circle");
       });
 
       styleSelect.addEventListener("change", () => {

@@ -1789,6 +1789,7 @@
     const label = queuePath || _t("home.queue.all_music");
     const seq = $("#btnPlayFolderSeq");
     const shuffle = $("#btnPlayFolderShuffle");
+    const circle = $("#btnPlayFolderCircle");
     if (seq) {
       seq.dataset.path = queuePath;
       seq.dataset.label = label;
@@ -1796,6 +1797,10 @@
     if (shuffle) {
       shuffle.dataset.path = queuePath;
       shuffle.dataset.label = label;
+    }
+    if (circle) {
+      circle.dataset.path = queuePath;
+      circle.dataset.label = label;
     }
     // ＋ Jam (jam-tracks.js binds the click and shows it in personal mode).
     const addJam = $("#btnFolderAddJam");
@@ -1814,6 +1819,13 @@
       playQueue("folder", "shuffle", {
         path: shuffle.dataset.path || "",
         label: shuffle.dataset.label || "",
+      });
+    });
+    if (circle) circle.addEventListener("click", (e) => {
+      e.preventDefault();
+      playQueue("folder", "circle", {
+        path: circle.dataset.path || "",
+        label: circle.dataset.label || "",
       });
     });
   }

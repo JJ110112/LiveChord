@@ -4697,6 +4697,7 @@ body.no-score #scoreLayer { display: none !important; }
 .playlist-panel .pl-title,
 .playlist-panel .pl-artist { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .playlist-panel .pl-artist { color: var(--text-dim); font-size: 11px; font-weight: 400; }
+.playlist-panel .pl-key { flex: 0 0 auto; margin-left: 8px; padding: 1px 6px; border-radius: 8px; font-size: 11px; font-weight: 600; color: var(--text-dim); border: 1px solid var(--border); }
 .playlist-panel .pl-empty { color: var(--text-dim); padding: 8px; font-size: 13px; }
 @media (max-width: 640px) and (orientation: portrait) {
   .playlist-panel {

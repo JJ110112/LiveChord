@@ -348,6 +348,87 @@ def _shuffle_queue_tracks(tracks: list[dict], seed: str) -> list[dict]:
     return shuffled
 
 
+# ---------------------------------------------------------------------------
+# Circle-of-fifths queue ("circle" mode)
+# ---------------------------------------------------------------------------
+# Groups tracks by key signature and walks the circle of fifths
+# (C → G → D → A → …) so consecutive songs share most of their notes.
+# A minor key joins its relative major (Am → C, Em → G): BTC often confuses
+# the pair, and they share one key signature anyway.
+
+_CIRCLE_PC = {
+    "C": 0, "B#": 0, "C#": 1, "Db": 1, "D": 2, "D#": 3, "Eb": 3,
+    "E": 4, "Fb": 4, "E#": 5, "F": 5, "F#": 6, "Gb": 6, "G": 7,
+    "G#": 8, "Ab": 8, "A": 9, "A#": 10, "Bb": 10, "B": 11, "Cb": 11,
+}
+
+
+def _circle_pos_of_key(key: str) -> Optional[int]:
+    """Position on the circle of fifths (C=0, G=1, D=2 … F=11), or None."""
+    m = re.match(r"^([A-G][b#]?)(.*)$", (key or "").strip())
+    if not m:
+        return None
+    pc = _CIRCLE_PC.get(m.group(1))
+    if pc is None:
+        return None
+    rest = m.group(2).lower()
+    if rest.startswith("m") and not rest.startswith("maj"):
+        pc = (pc + 3) % 12  # relative major
+    return (pc * 7) % 12
+
+
+def _track_circle_key(path: str) -> str:
+    """Read-only lookup in the in-memory chord index (no disk stat, no write)."""
+    try:
+        from chord_cache import get_chord_meta
+        return get_chord_meta(path or "").get("chord_key") or ""
+    except Exception:
+        return ""
+
+
+def _circle_order_tracks(tracks: list[dict], seed: str, start: str = "") -> list[dict]:
+    """Order tracks key-group by key-group around the circle of fifths.
+
+    Deterministic for a given (seed, start, chord index): the player rebuilds
+    the queue from the URL on every page load. Group order starts at the key of
+    ``start`` (else C); inside a group the order is a seeded shuffle with
+    ``start`` first. Tracks without a key go last.
+    """
+    groups: dict[int, list[dict]] = {}
+    unknown: list[dict] = []
+    start_pos = None
+    for t in tracks:
+        key = _track_circle_key(t.get("path", ""))
+        pos = _circle_pos_of_key(key)
+        item = dict(t, key=key) if key else dict(t)
+        if pos is None:
+            unknown.append(item)
+            continue
+        groups.setdefault(pos, []).append(item)
+        if start and t.get("path") == start:
+            start_pos = pos
+
+    def _rng(tag: str) -> random.Random:
+        digest = hashlib.sha256(f"{seed or 'livechord'}|{tag}".encode("utf-8")).hexdigest()
+        return random.Random(int(digest[:16], 16))
+
+    first = start_pos if start_pos is not None else 0
+    ordered: list[dict] = []
+    for step in range(12):
+        pos = (first + step) % 12
+        bucket = groups.get(pos)
+        if not bucket:
+            continue
+        bucket = list(bucket)
+        _rng(str(pos)).shuffle(bucket)
+        if start and pos == start_pos:
+            bucket = _move_to_front(bucket, start)
+        ordered.extend(bucket)
+    unk = list(unknown)
+    _rng("unknown").shuffle(unk)
+    return ordered + unk
+
+
 def _tracks_from_cache_for_folder(folder_path: str) -> list[dict]:
     from data_cache import get_library_tracks
     return [
@@ -461,7 +542,7 @@ def playlist(
     style: str = Query(default=""),
     mode: str = Query(default="sequential"),
     seed: str = Query(default=""),
-    start: str = Query(default="", description="Shuffle only: put this track first"),
+    start: str = Query(default="", description="Shuffle/circle only: put this track first (circle: also the starting key)"),
     limit: int = Query(default=10000, ge=1, le=20000),
     request: Request = None,
     authorization: str = Header(None),
@@ -476,7 +557,7 @@ def playlist(
     rebuilds the identical order."""
     if source not in {"folder", "group", "jam", "favorites"}:
         raise HTTPException(status_code=400, detail="不支援的播放清單來源")
-    if mode not in {"sequential", "shuffle"}:
+    if mode not in {"sequential", "shuffle", "circle"}:
         raise HTTPException(status_code=400, detail="不支援的播放模式")
     if source == "favorites":
         from auth_api import get_current_user
@@ -492,6 +573,8 @@ def playlist(
         tracks = _shuffle_queue_tracks(tracks, queue_seed)
         if start:
             tracks = _move_to_front(tracks, start)
+    elif mode == "circle":
+        tracks = _circle_order_tracks(tracks, queue_seed, start)
     tracks = tracks[:limit]
     return {
         "source": source,
@@ -501,7 +584,7 @@ def playlist(
         "label": label,
         "mode": mode,
         "seed": queue_seed,
-        "start": start if mode == "shuffle" else "",
+        "start": start if mode in ("shuffle", "circle") else "",
         "total": total,
         "tracks": tracks,
     }

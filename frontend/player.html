@@ -16,13 +16,13 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="stylesheet" href="/css/base.css?v=24">
-  <link rel="stylesheet" href="/css/player.css?v=188">
+  <link rel="stylesheet" href="/css/player.css?v=189">
   <link rel="stylesheet" href="/css/tutorial.css?v=1">
   <!-- Phase A: shared auth + fetch wrapper (see frontend/js/auth.js). Must
        load before any /api/ call so anon X-Anon-Id is injected from the
        first request. Replaces the inline blind-redirect block. -->
   <script src="/js/auth.js?v=7"></script>
-  <script src="/js/i18n.js?v=92"></script>
+  <script src="/js/i18n.js?v=93"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -281,6 +281,9 @@
       <button id="btnPlaylistRandom" class="tb-popup-btn" type="button"
               data-i18n-attr="title=player.playlist.random_title" title="Reshuffle the songs after this one">
         &#128256; <span data-i18n="player.playlist.random">Random</span></button>
+      <button id="btnPlaylistCircle" class="tb-popup-btn" type="button"
+              data-i18n-attr="title=player.playlist.circle_title" title="Order by circle of fifths, starting from this song's key">
+        &#127932; <span data-i18n="player.playlist.circle">Circle of 5ths</span></button>
     </div>
     <ol id="playlistList" class="pl-list"></ol>
   </div>
@@ -1049,7 +1052,7 @@
 <script src="/js/scale-lab.js?v=5"></script>
 <script src="/js/improv-hints.js?v=3"></script>
 <script src="/js/chord-speech.js?v=6"></script>
-<script src="/js/player.js?v=440"></script>
+<script src="/js/player.js?v=441"></script>
 <script>
   // Toolbar gear theme picker — mirrors the homepage gear handler so the
   // user's theme choice is honored on either entry point. Active state on

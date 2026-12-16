@@ -51,7 +51,7 @@
   <script src="/js/auth.js?v=7"></script>
   <!-- Phase C: i18n. Loads translation dict (en default, zh-TW available),
        patches [data-i18n] / [data-i18n-attr] nodes on DOMContentLoaded. -->
-  <script src="/js/i18n.js?v=92"></script>
+  <script src="/js/i18n.js?v=93"></script>
   <script src="/js/analytics.js?v=3"></script>
 </head>
 <body>
@@ -601,6 +601,9 @@
         <button id="jamPlayShuffle" class="queue-btn" type="button"
                 data-i18n-attr="title=home.queue.shuffle_category_title,aria-label=home.queue.shuffle_category_title"
                 title="Shuffle category" aria-label="Shuffle category">&#128256;</button>
+        <button id="jamPlayCircle" class="queue-btn" type="button"
+                data-i18n-attr="title=home.queue.circle_category_title,aria-label=home.queue.circle_category_title"
+                title="Play category by circle of fifths" aria-label="Play category by circle of fifths">&#127932;</button>
       </span>
     </h2>
     <div class="jam-toolbar">
@@ -729,6 +732,9 @@
         <button id="btnPlayFolderShuffle" class="queue-btn" type="button"
                 data-i18n-attr="title=home.queue.shuffle_folder_title,aria-label=home.queue.shuffle_folder_title"
                 title="Shuffle folder" aria-label="Shuffle folder">&#128256;</button>
+        <button id="btnPlayFolderCircle" class="queue-btn" type="button"
+                data-i18n-attr="title=home.queue.circle_folder_title,aria-label=home.queue.circle_folder_title"
+                title="Play folder by circle of fifths" aria-label="Play folder by circle of fifths">&#127932;</button>
         <button id="btnFolderAddJam" class="queue-btn queue-btn-text" type="button" style="display:none"
                 data-i18n="home.jam.add_btn"
                 data-i18n-attr="title=home.jam.add_title,aria-label=home.jam.add_title"
@@ -978,7 +984,7 @@ if (matchMedia("(display-mode: standalone)").matches && _btnInstall) {
     <script src="/js/progression-library.js?v=54"></script>
   <script src="/js/scale-lab.js?v=5"></script>
   <script src="/js/trends-explorer.js?v=3"></script>
-<script src="/js/app.js?v=138"></script>
-<script src="/js/jam-tracks.js?v=6"></script>
+<script src="/js/app.js?v=139"></script>
+<script src="/js/jam-tracks.js?v=7"></script>
 </body>
 </html>

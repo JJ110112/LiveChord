@@ -13,7 +13,7 @@
   // `let`, not const: the playlist panel's Random button replaces the queue
   // in place (new seed, current song pinned first via queue_start).
   let queueSource = params.get("queue") || "";
-  let queueMode = params.get("queue_mode") === "shuffle" ? "shuffle" : "sequential";
+  let queueMode = ["shuffle", "circle"].includes(params.get("queue_mode")) ? params.get("queue_mode") : "sequential";
   let queueSeed = params.get("queue_seed") || "";
   let queuePath = params.get("queue_path") || "";
   let queueGroup = params.get("queue_group") || "";
@@ -2717,7 +2717,7 @@
     if (queueGroup) qs.set("queue_group", queueGroup);
     if (queueStyle) qs.set("queue_style", queueStyle);
     if (queueLabel) qs.set("queue_label", queueLabel);
-    if (queueStart && queueMode === "shuffle") qs.set("queue_start", queueStart);
+    if (queueStart && (queueMode === "shuffle" || queueMode === "circle")) qs.set("queue_start", queueStart);
   }
   function _navUrl(path) {
     const qs = new URLSearchParams({ path, autoplay: "1" });
@@ -2978,7 +2978,7 @@
         path: queuePath,
         group_id: queueGroup,
         style: queueStyle,
-        start: queueMode === "shuffle" ? queueStart : "",
+        start: (queueMode === "shuffle" || queueMode === "circle") ? queueStart : "",
         limit: 20000,
       });
       queueTracks = (data.tracks || []).filter((e) => e && e.path);
@@ -3046,7 +3046,9 @@
         + `<span class="pl-num">${i + 1}</span>`
         + `<span class="pl-text"><span class="pl-title">${_plEsc(_plTitle(t))}</span>`
         + (t.artist ? `<span class="pl-artist">${_plEsc(t.artist)}</span>` : "")
-        + `</span></li>`;
+        + `</span>`
+        + (queueMode === "circle" && t.key ? `<span class="pl-key">${_plEsc(t.key)}</span>` : "")
+        + `</li>`;
     }
     _playlistList.innerHTML = html;
     const cur = _playlistList.querySelector(".is-current");
@@ -3061,16 +3063,18 @@
     if (open) _renderPlaylist();
   }
 
-  async function _playlistRandom(btn) {
+  async function _playlistRandom(btn, forceMode) {
     if (!trackPath) return;
+    // Random re-rolls in the current mode; the 五度圈 button forces "circle".
+    const mode = forceMode || (queueActive && queueMode === "circle" ? "circle" : "shuffle");
     // No queue yet (opened from a folder / search) → shuffle the current folder.
     const source = queueActive ? queueSource : "folder";
     const path = queueActive ? queuePath : trackPath.split("/").slice(0, -1).join("/");
-    const seed = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}_${source}_shuffle`;
+    const seed = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}_${source}_${mode}`;
     if (btn) btn.disabled = true;
     try {
       const data = await API.playlist({
-        source, mode: "shuffle", seed, start: trackPath, path,
+        source, mode, seed, start: trackPath, path,
         group_id: queueActive ? queueGroup : "",
         style: queueActive ? queueStyle : "",
         limit: 20000,
@@ -3081,7 +3085,7 @@
       if (!queueActive) queueLabel = path.split("/").pop() || data.label || "";
       queueSource = source;
       queuePath = path;
-      queueMode = "shuffle";
+      queueMode = mode;
       queueSeed = data.seed || seed;
       queueStart = trackPath;
       queueActive = true;
@@ -3096,7 +3100,7 @@
         history.replaceState(history.state, "", `${location.pathname}?${qs.toString()}`);
       } catch {}
       _renderPlaylist();
-      showToast(_t("toast.playlist.reshuffled"), 2000);
+      showToast(_t(mode === "circle" ? "toast.playlist.circle" : "toast.playlist.reshuffled"), 2000);
     } catch (err) {
       showToast(_t("toast.playlist.failed", { err: (err && err.message) || String(err) }), 3500);
     } finally {
@@ -3112,6 +3116,8 @@
       document.getElementById("playlistClose").addEventListener("click", () => _setPlaylistOpen(false));
       const btnRandom = document.getElementById("btnPlaylistRandom");
       btnRandom.addEventListener("click", () => _playlistRandom(btnRandom));
+      const btnCircle = document.getElementById("btnPlaylistCircle");
+      if (btnCircle) btnCircle.addEventListener("click", () => _playlistRandom(btnCircle, "circle"));
       _playlistList.addEventListener("click", (e) => {
         const li = e.target.closest(".pl-item");
         if (!li || li.classList.contains("is-current")) return;
