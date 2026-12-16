@@ -1,0 +1,381 @@
+/* live-engine.js — LiveChord 即時和弦引擎 (Phase 1 prototype)
+ * 輸入：最近 N 個 PCM 樣本（Float32，預設 16384）。輸出：目前和弦 / 級數 / 調性 / 下一和弦預測。
+ * 純 JS、無 DOM 相依，可在 node 下測試：node tools/test_live_engine.js
+ */
+(function (root) {
+  'use strict';
+
+  var SHARP = ['C', 'C♯', 'D', 'D♯', 'E', 'F', 'F♯', 'G', 'G♯', 'A', 'A♯', 'B'];
+  var FLAT = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'G♭', 'G', 'A♭', 'A', 'B♭', 'B'];
+  var FLAT_SCALES = { 5: 1, 10: 1, 3: 1, 8: 1, 1: 1, 6: 1 };
+  var MAJ_ROMAN = ['I', '♭II', 'II', '♭III', 'III', 'IV', '♯IV', 'V', '♭VI', 'VI', '♭VII', 'VII'];
+  var MIN_ROMAN = ['i', '♭ii', 'ii', '♭iii', 'iii', 'iv', '♯iv', 'v', '♭vi', 'vi', '♭vii', 'vii'];
+  var DIATONIC = { 0: 'maj', 2: 'min', 4: 'min', 5: 'maj', 7: 'maj', 9: 'min', 11: 'dim' };
+  var CHROMATIC = { '3:maj': 1, '8:maj': 1, '10:maj': 1, '5:min': 1, '2:maj': 1, '4:maj': 1, '9:maj': 1 };
+  var TPL_IV = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6] };
+  var TPL_W = [1.0, 0.9, 0.85];
+  var KS_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
+  var KS_MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
+
+  /* 常見和弦進行傾向（相對大調音階的級數 → 下一個和弦權重）。初版先驗，之後混入本曲實際觀察到的轉移。 */
+  var STATIC_NEXT = {
+    'I': { 'IV': .30, 'V': .25, 'vi': .25, 'ii': .10, 'iii': .05, '♭VII': .05 },
+    'ii': { 'V': .55, 'IV': .15, 'I': .10, 'vi': .10, 'iii': .05, 'vii°': .05 },
+    'iii': { 'vi': .40, 'IV': .30, 'ii': .15, 'I': .10, 'V': .05 },
+    'IV': { 'V': .30, 'I': .30, 'ii': .15, 'vi': .10, '♭VII': .05, 'iv': .05, 'iii': .05 },
+    'V': { 'I': .45, 'vi': .30, 'IV': .15, 'iii': .10 },
+    'vi': { 'IV': .35, 'ii': .25, 'V': .20, 'iii': .10, 'I': .10 },
+    'vii°': { 'I': .60, 'iii': .30, 'vi': .10 },
+    '♭VII': { 'I': .45, 'IV': .35, '♭VI': .10, 'V': .10 },
+    '♭III': { 'IV': .40, '♭VI': .30, '♭VII': .30 },
+    '♭VI': { '♭VII': .50, 'V': .30, 'I': .20 },
+    'iv': { 'I': .40, 'V': .40, '♭VII': .20 },
+    'II': { 'V': .80, 'ii': .20 },
+    'III': { 'vi': .80, 'IV': .20 },
+    'VI': { 'ii': .80, 'V': .20 }
+  };
+
+  function FFT(n) {
+    this.n = n;
+    this.cos = new Float32Array(n / 2);
+    this.sin = new Float32Array(n / 2);
+    for (var i = 0; i < n / 2; i++) {
+      this.cos[i] = Math.cos(2 * Math.PI * i / n);
+      this.sin[i] = Math.sin(2 * Math.PI * i / n);
+    }
+    this.rev = new Uint32Array(n);
+    var bits = Math.round(Math.log2(n));
+    for (var j = 0; j < n; j++) {
+      var r = 0;
+      for (var b = 0; b < bits; b++) r |= ((j >>> b) & 1) << (bits - 1 - b);
+      this.rev[j] = r;
+    }
+  }
+  FFT.prototype.transform = function (re, im) {
+    var n = this.n, rev = this.rev, cos = this.cos, sin = this.sin, i, j, t;
+    for (i = 0; i < n; i++) {
+      j = rev[i];
+      if (j > i) {
+        t = re[i]; re[i] = re[j]; re[j] = t;
+        t = im[i]; im[i] = im[j]; im[j] = t;
+      }
+    }
+    for (var size = 2; size <= n; size *= 2) {
+      var half = size / 2, step = n / size;
+      for (i = 0; i < n; i += size) {
+        for (j = i, k = 0; j < i + half; j++, k += step) {
+          var l = j + half;
+          var tre = re[l] * cos[k] + im[l] * sin[k];
+          var tim = -re[l] * sin[k] + im[l] * cos[k];
+          re[l] = re[j] - tre; im[l] = im[j] - tim;
+          re[j] += tre; im[j] += tim;
+        }
+      }
+    }
+    var k;
+  };
+
+  function noteName(pc, flats) { return (flats ? FLAT : SHARP)[((pc % 12) + 12) % 12]; }
+
+  function romanOf(deg, q) {
+    if (q === 'maj') return MAJ_ROMAN[deg];
+    if (q === 'min') return MIN_ROMAN[deg];
+    return MIN_ROMAN[deg] + '°';
+  }
+
+  function makeTemplates() {
+    var out = {};
+    ['maj', 'min', 'dim'].forEach(function (q) {
+      for (var r = 0; r < 12; r++) {
+        var v = new Float32Array(12), s = 0;
+        TPL_IV[q].forEach(function (iv, i) { v[(r + iv) % 12] = TPL_W[i]; });
+        for (var i = 0; i < 12; i++) s += v[i] * v[i];
+        s = Math.sqrt(s);
+        for (i = 0; i < 12; i++) v[i] /= s;
+        out[r + ':' + q] = v;
+      }
+    });
+    return out;
+  }
+  var TEMPLATES = makeTemplates();
+
+  function pearson(a, b) {
+    var n = 12, ma = 0, mb = 0, i;
+    for (i = 0; i < n; i++) { ma += a[i]; mb += b[i]; }
+    ma /= n; mb /= n;
+    var num = 0, da = 0, db = 0;
+    for (i = 0; i < n; i++) {
+      num += (a[i] - ma) * (b[i] - mb);
+      da += (a[i] - ma) * (a[i] - ma);
+      db += (b[i] - mb) * (b[i] - mb);
+    }
+    return da > 0 && db > 0 ? num / Math.sqrt(da * db) : 0;
+  }
+
+  function LiveChordEngine(opts) {
+    opts = opts || {};
+    this.sr = opts.sampleRate || 48000;
+    this.N = opts.fftSize || 16384;
+    this.hop = opts.hopSec || 0.125;
+    this.silenceRms = opts.silenceRms || 0.002;
+    this.margin = opts.margin != null ? opts.margin : 0.04;
+    this.confirmFrames = opts.confirmFrames || 2;
+    var N = this.N;
+    this.fft = new FFT(N);
+    this.win = new Float32Array(N);
+    for (var i = 0; i < N; i++) this.win[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (N - 1));
+    this.re = new Float32Array(N);
+    this.im = new Float32Array(N);
+    this.mag = new Float32Array(N / 2);
+    this.binHz = this.sr / N;
+    this.alphaChroma = Math.exp(-this.hop / (opts.chromaTau || 0.8));
+    this.alphaBass = Math.exp(-this.hop / (opts.bassTau || 0.6));
+    this.keyDecay = Math.pow(0.5, this.hop / (opts.keyHalfLife || 40));
+    this.silenceResetFrames = Math.ceil((opts.silenceResetSec || 4.0) / this.hop); // 長時間無聲 = 歌曲結束/換曲 → 完全重置
+    this.softGapFrames = Math.ceil((opts.softGapSec || 0.3) / this.hop);            // 短暫空檔（樂句間、換曲銜接）→ 只清 chroma，保留目前和弦顯示
+    this.warmFrames = opts.warmFrames || 3;
+    this.reset();
+  }
+
+  LiveChordEngine.prototype.reset = function () {
+    this.chroma = new Float32Array(12);
+    this.bass = new Float32Array(12);
+    this.keyAcc = new Float32Array(12);
+    this.keyFrames = 0;
+    this.lock = null;
+    this.autoKey = { tonic: 0, mode: 'major', conf: 0 };
+    this.cur = null;
+    this.pending = null;
+    this.history = [];
+    this.trans = {};
+    this.t = 0;
+    this.silent = true;
+    this.rms = 0;
+    this.silentFrames = 0;
+    this.warm = 0;
+  };
+
+  /** 換曲：清掉這首歌的所有狀態（保留使用者鎖定的調性）。持續無聲 ≥ silenceResetSec 時自動呼叫，也可手動呼叫。 */
+  LiveChordEngine.prototype.resetSong = function () {
+    this.chroma.fill(0); this.bass.fill(0); this.keyAcc.fill(0);
+    this.keyFrames = 0;
+    this.autoKey = { tonic: 0, mode: 'major', conf: 0 };
+    this.cur = null; this.pending = null; this.history = []; this.trans = {};
+    this.warm = 0;
+  };
+
+  /** lock = { tonic:0-11, mode:'major'|'minor' } 或 null（自動） */
+  LiveChordEngine.prototype.setKey = function (lock) {
+    this.lock = lock ? { tonic: ((lock.tonic % 12) + 12) % 12, mode: lock.mode === 'minor' ? 'minor' : 'major' } : null;
+    this.cur = null; this.pending = null;
+  };
+
+  LiveChordEngine.prototype._scaleRoot = function () {
+    var k = this.lock || this.autoKey;
+    return k.mode === 'minor' ? (k.tonic + 3) % 12 : k.tonic;
+  };
+
+  LiveChordEngine.prototype._updateKey = function () {
+    var i, mx = 0;
+    for (i = 0; i < 12; i++) if (this.chroma[i] > mx) mx = this.chroma[i];
+    if (mx > 0) for (i = 0; i < 12; i++) this.keyAcc[i] = this.keyAcc[i] * this.keyDecay + this.chroma[i] / mx;
+    this.keyFrames++;
+    var best = null, bestOther = -2, scores = [];
+    for (var t = 0; t < 12; t++) {
+      var rmaj = new Array(12), rmin = new Array(12);
+      for (i = 0; i < 12; i++) { rmaj[i] = KS_MAJ[(i - t + 12) % 12]; rmin[i] = KS_MIN[(i - t + 12) % 12]; }
+      scores.push({ tonic: t, mode: 'major', r: pearson(this.keyAcc, rmaj) });
+      scores.push({ tonic: t, mode: 'minor', r: pearson(this.keyAcc, rmin) });
+    }
+    scores.sort(function (a, b) { return b.r - a.r; });
+    best = scores[0];
+    var bestScale = best.mode === 'minor' ? (best.tonic + 3) % 12 : best.tonic;
+    for (i = 1; i < scores.length; i++) {
+      var s = scores[i], sr = s.mode === 'minor' ? (s.tonic + 3) % 12 : s.tonic;
+      if (sr !== bestScale) { bestOther = s.r; break; }
+    }
+    this.autoKey = { tonic: best.tonic, mode: best.mode, conf: Math.max(0, best.r - bestOther) };
+  };
+
+  LiveChordEngine.prototype._analyze = function (x) {
+    var N = this.N, half = N / 2, re = this.re, im = this.im, win = this.win, mag = this.mag, i;
+    for (i = 0; i < N; i++) { re[i] = x[i] * win[i]; im[i] = 0; }
+    this.fft.transform(re, im);
+    var scale = 4 / N; // Hann 視窗：弦波峰值 = A*N/4
+    for (i = 0; i < half; i++) mag[i] = Math.sqrt(re[i] * re[i] + im[i] * im[i]) * scale;
+    var cur = new Float32Array(12), bas = new Float32Array(12);
+    var kLo = Math.max(2, Math.floor(45 / this.binHz)), kHi = Math.min(half - 2, Math.floor(2200 / this.binHz));
+    for (var k = kLo; k <= kHi; k++) {
+      var m = mag[k];
+      if (m <= mag[k - 1] || m < mag[k + 1]) continue;
+      var a = Math.log(mag[k - 1] + 1e-9), b = Math.log(m + 1e-9), c = Math.log(mag[k + 1] + 1e-9);
+      var den = a - 2 * b + c, d = den < 0 ? 0.5 * (a - c) / den : 0;
+      var f = (k + d) * this.binHz;
+      var pitch = 69 + 12 * Math.log2(f / 440), r = Math.round(pitch);
+      var pc = ((r % 12) + 12) % 12;
+      var w = Math.max(0, 1 - Math.abs(pitch - r) * 1.5);
+      var v = Math.log1p(m * 200) * w;
+      if (f >= 80) cur[pc] += v;
+      if (f <= 230) bas[pc] += v;
+    }
+    return { chroma: cur, bass: bas };
+  };
+
+  function normMax(v) {
+    var mx = 0, i;
+    for (i = 0; i < 12; i++) if (v[i] > mx) mx = v[i];
+    if (mx > 0) for (i = 0; i < 12; i++) v[i] /= mx;
+    return v;
+  }
+
+  LiveChordEngine.prototype.processFrame = function (x) {
+    var N = this.N, s = 0, i;
+    for (i = 0; i < N; i++) s += x[i] * x[i];
+    this.rms = Math.sqrt(s / N);
+    this.t += this.hop;
+    if (this.rms < this.silenceRms) {
+      this.silent = true;
+      this.silentFrames++;
+      if (this.silentFrames === this.softGapFrames) { this.chroma.fill(0); this.bass.fill(0); this.warm = 0; } // 不碰 cur：畫面不會閃「偵測中」
+      if (this.silentFrames === this.silenceResetFrames) this.resetSong();
+      return this.state();
+    }
+    this.silent = false;
+    this.silentFrames = 0;
+    this.warm++;
+    var an = this._analyze(x), c = normMax(an.chroma), b = normMax(an.bass);
+    var ac = this.alphaChroma, ab = this.alphaBass;
+    for (i = 0; i < 12; i++) {
+      this.chroma[i] = ac * this.chroma[i] + (1 - ac) * c[i];
+      this.bass[i] = ab * this.bass[i] + (1 - ab) * b[i];
+    }
+    this._updateKey();
+    this._decide();
+    return this.state();
+  };
+
+  LiveChordEngine.prototype._candidates = function (scaleRoot) {
+    var out = [];
+    for (var r = 0; r < 12; r++) {
+      ['maj', 'min'].forEach(function (q) { out.push({ root: r, q: q }); });
+    }
+    out.push({ root: (scaleRoot + 11) % 12, q: 'dim' });
+    return out.map(function (c) {
+      var deg = (c.root - scaleRoot + 12) % 12;
+      var dia = DIATONIC[deg] === c.q;
+      c.deg = deg; c.diatonic = dia;
+      c.prior = dia ? 0.06 : (CHROMATIC[deg + ':' + c.q] ? 0.02 : 0);
+      c.id = c.root + ':' + c.q;
+      return c;
+    });
+  };
+
+  LiveChordEngine.prototype._decide = function () {
+    if (this.warm < this.warmFrames) return; // 剛開始/換曲後先累積幾幀 chroma，避免第一幀亂判
+    var scaleRoot = this._scaleRoot(), cands = this._candidates(scaleRoot);
+    var cn = new Float32Array(12), sum = 0, i;
+    for (i = 0; i < 12; i++) sum += this.chroma[i] * this.chroma[i];
+    sum = Math.sqrt(sum) || 1;
+    for (i = 0; i < 12; i++) cn[i] = this.chroma[i] / sum;
+    var bn = normMax(Float32Array.from(this.bass));
+    var best = null, curScore = -9;
+    for (var ci = 0; ci < cands.length; ci++) {
+      var cd = cands[ci], tpl = TEMPLATES[cd.id], dot = 0;
+      for (i = 0; i < 12; i++) dot += cn[i] * tpl[i];
+      cd.score = dot + 0.22 * bn[cd.root] + cd.prior;
+      if (!best || cd.score > best.score) best = cd;
+      if (this.cur && cd.id === this.cur.id) curScore = cd.score;
+    }
+    if (!this.cur) { this._switchTo(best, scaleRoot); return; }
+    if (best.id === this.cur.id) { this.pending = null; this.cur = this._fill(best, scaleRoot); return; }
+    if (best.score > curScore + this.margin) {
+      if (this.pending && this.pending.id === best.id) this.pending.n++;
+      else this.pending = { id: best.id, n: 1 };
+      if (this.pending.n >= this.confirmFrames) this._switchTo(best, scaleRoot);
+    } else {
+      this.pending = null;
+      // 當前和弦仍在，但調性可能改變：刷新級數
+      for (ci = 0; ci < cands.length; ci++) if (cands[ci].id === this.cur.id) this.cur = this._fill(cands[ci], scaleRoot);
+    }
+  };
+
+  LiveChordEngine.prototype._fill = function (c, scaleRoot) {
+    var roman0 = romanOf(c.deg, c.q);
+    var flats = !!FLAT_SCALES[scaleRoot] || roman0.indexOf('♭') >= 0;
+    var bassPc = 0, mx = -1;
+    for (var i = 0; i < 12; i++) if (this.bass[i] > mx) { mx = this.bass[i]; bassPc = i; }
+    return {
+      id: c.id, root: c.root, q: c.q, deg: c.deg, diatonic: c.diatonic,
+      name: noteName(c.root, flats) + (c.q === 'min' ? 'm' : c.q === 'dim' ? 'dim' : ''),
+      rootName: noteName(c.root, flats),
+      roman: romanOf(c.deg, c.q),
+      bassName: noteName(bassPc, flats),
+      score: c.score
+    };
+  };
+
+  LiveChordEngine.prototype._switchTo = function (c, scaleRoot) {
+    var nc = this._fill(c, scaleRoot), prev = this.cur;
+    if (prev) {
+      var m = this.trans[prev.roman] || (this.trans[prev.roman] = {});
+      m[nc.roman] = (m[nc.roman] || 0) + 1;
+    }
+    this.cur = nc; this.pending = null;
+    this.history.push({ t: this.t, roman: nc.roman, name: nc.name });
+    if (this.history.length > 24) this.history.shift();
+  };
+
+  /** 下一和弦預測：靜態先驗 × 3 + 本曲觀察到的轉移次數 */
+  LiveChordEngine.prototype.predict = function (roman, topN) {
+    var prior = STATIC_NEXT[roman] || {}, obs = this.trans[roman] || {}, K = 3, p = {}, tot = 0, key;
+    for (key in prior) { p[key] = (p[key] || 0) + prior[key] * K; }
+    for (key in obs) { p[key] = (p[key] || 0) + obs[key]; }
+    for (key in p) tot += p[key];
+    var arr = [];
+    for (key in p) arr.push({ roman: key, p: tot ? p[key] / tot : 0 });
+    arr.sort(function (a, b) { return b.p - a.p; });
+    return arr.filter(function (e) { return e.p >= 0.08; }).slice(0, topN || 3);
+  };
+
+  LiveChordEngine.prototype.romanToChord = function (roman) {
+    var scaleRoot = this._scaleRoot(), flats = !!FLAT_SCALES[scaleRoot];
+    for (var q in TPL_IV) {
+      for (var deg = 0; deg < 12; deg++) {
+        if (romanOf(deg, q) === roman) {
+          var root = (scaleRoot + deg) % 12;
+          flats = flats || roman.indexOf('♭') >= 0;
+          return { roman: roman, deg: deg, q: q, diatonic: DIATONIC[deg] === q,
+            name: noteName(root, flats) + (q === 'min' ? 'm' : q === 'dim' ? 'dim' : '') };
+        }
+      }
+    }
+    return null;
+  };
+
+  LiveChordEngine.prototype.state = function () {
+    var scaleRoot = this._scaleRoot(), flats = !!FLAT_SCALES[scaleRoot];
+    var k = this.lock || this.autoKey;
+    var next = [];
+    if (this.cur && !this.silent) {
+      var self = this;
+      next = this.predict(this.cur.roman, 3).map(function (e) {
+        var c = self.romanToChord(e.roman) || { name: e.roman, diatonic: false };
+        return { roman: e.roman, name: c.name, p: e.p, diatonic: c.diatonic };
+      });
+    }
+    return {
+      silent: this.silent, rms: this.rms, t: this.t,
+      key: { tonic: k.tonic, mode: k.mode, name: noteName(k.tonic, flats) + (k.mode === 'minor' ? ' minor' : ' major'),
+        scaleRoot: scaleRoot, auto: !this.lock, conf: this.autoKey.conf, flats: flats },
+      chord: this.cur, pending: this.pending, next: next,
+      chroma: Array.prototype.slice.call(this.chroma), history: this.history.slice()
+    };
+  };
+
+  LiveChordEngine.noteName = noteName;
+  LiveChordEngine.FFT = FFT;
+  LiveChordEngine.DIATONIC = DIATONIC;
+
+  if (typeof module !== 'undefined' && module.exports) module.exports = LiveChordEngine;
+  else root.LiveChordEngine = LiveChordEngine;
+})(typeof window !== 'undefined' ? window : this);
