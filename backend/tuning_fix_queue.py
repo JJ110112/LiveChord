@@ -21,10 +21,16 @@ song_hash is path-only, so ratings / recents / favourites keep working.
 Scan job: analyze every library track under a path prefix, write
 data/tuning_scan.json (rows sorted by |offset|). Batch fix enqueues one
 fix job per fixable row.
+
+The report is cumulative: rows of the previous report that this scan did not
+(yet) reach are carried over, so an interrupted / cancelled scan never costs
+the analyses already done. Folders in EXCLUDED_DIRS (no tonal content) are
+never scanned or fixed. A scan can be cancelled between two tracks.
 """
 
 from __future__ import annotations
 
+import collections
 import glob
 import json
 import logging
@@ -35,7 +41,7 @@ import sqlite3
 import threading
 import time
 import uuid
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -55,7 +61,25 @@ _DERIVED_DIRS = (
 )
 
 QUEUED, RUNNING, DONE, ERROR, SKIPPED = "queued", "running", "done", "error", "skipped"
+CANCELLED = "cancelled"
+# Library folders (any path component, case-insensitive) that are never scanned or fixed:
+# nature / ambient recordings have no musical pitch.
+EXCLUDED_DIRS = ("Ambient Sounds",)
+_EXCLUDED_FOLDED = tuple(d.casefold() for d in EXCLUDED_DIRS)
+# partial report is rewritten at most this often (the report holds every row, ~10 MB at 90k)
+_PARTIAL_WRITE_EVERY_S = 60.0
 _MAX_RECORDS = 500
+# quarter-tone direction choices ("nearest" = smaller shift, decided per song)
+DIRECTIONS = ("down", "up", "nearest")
+# Scan keeps only this many analyses in flight, so a fix's own analyze/correct
+# calls (same pool) are never stuck behind tens of thousands of queued scans.
+_SCAN_WINDOW = 8
+
+
+def is_excluded(path: str) -> bool:
+    """True when any folder component of a library path is in EXCLUDED_DIRS."""
+    parts = str(path).replace("\\", "/").split("/")[:-1]
+    return any(p.strip().casefold() in _EXCLUDED_FOLDED for p in parts)
 
 
 @dataclass
@@ -65,6 +89,14 @@ class _Record:
     path: str = ""                 # library path (fix) or prefix (scan)
     force: bool = False
     direction: str = ""            # "down" | "up": admin's pick for quarter-tone songs
+    autofix: bool = False          # scan jobs: fix each fixable row as soon as it is analyzed
+    fixed: int = 0                 # autofix counters (scan jobs only)
+    fix_skipped: int = 0
+    fix_failed: int = 0
+    skipped_done: int = 0          # scan: tracks with a .bak (already corrected) — not re-analyzed
+    excluded: int = 0              # scan: tracks under EXCLUDED_DIRS, not scanned
+    cancel_requested: bool = False # scan: stop after the track in progress
+    reused: int = 0                # scan: rows reused from the previous report (file unchanged since)
     status: str = QUEUED
     step: str = ""
     progress: int = 0
@@ -194,6 +226,83 @@ def _unstash_derived(h: str) -> int:
     return n
 
 
+# ---- human data time scaling -------------------------------------------------
+# The fix resamples the audio (pitch AND speed), so the audio gets `factor` times
+# longer. Human-made chord / section timestamps are positions in the OLD audio and
+# have to be stretched by the same factor, or they drift (46 cents ~= 2.7%).
+
+_TIME_KEYS = frozenset({"time", "start", "end", "duration", "t"})
+_TIME_LISTS = frozenset({"beats", "downbeats"})
+
+
+def _is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
+def _scale_times(o, factor: float):
+    """Return a copy of a chord / section JSON with every timestamp stretched."""
+    if isinstance(o, dict):
+        out = {}
+        for k, v in o.items():
+            if k in _TIME_KEYS and _is_num(v):
+                out[k] = round(v * factor, 3)
+            elif k in _TIME_LISTS and isinstance(v, list):
+                out[k] = [round(x * factor, 3) if _is_num(x) else _scale_times(x, factor)
+                          for x in v]
+            elif k == "bpm" and _is_num(v):
+                out[k] = round(v / factor, 1)       # longer audio -> slower tempo
+            else:
+                out[k] = _scale_times(v, factor)
+        return out
+    if isinstance(o, list):
+        return [_scale_times(x, factor) for x in o]
+    return o
+
+
+def _human_time_files(h: str) -> list[Path]:
+    """Human chord / section JSON that carries timestamps (see human_data_reasons)."""
+    found = []
+    g = DATA_DIR / "human_sections" / f"{h}.json"
+    if g.is_file():
+        found.append(g)
+    users = DATA_DIR / "users"
+    if users.is_dir():
+        for u in users.iterdir():
+            for sub in ("chords", "human_sections"):
+                found += [Path(p) for p in glob.glob(str(u / sub / f"{h}*"))
+                          if os.path.isfile(p) and p.endswith(".json")]
+    return sorted(set(found))
+
+
+def _scale_human_data(h: str, factor: float) -> dict:
+    """Stretch human timestamps by ``factor``; originals are copied into
+    PRETUNE_DIR/<h>/<same relative path> first, so revert restores them."""
+    scaled, errors = [], []
+    for f in _human_time_files(h):
+        rel = f.relative_to(DATA_DIR)
+        try:
+            data = json.loads(f.read_text(encoding="utf-8"))
+            backup = PRETUNE_DIR / h / rel
+            backup.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(str(f), str(backup))
+            tmp = str(f) + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump(_scale_times(data, factor), fh, ensure_ascii=False, indent=2)
+            os.replace(tmp, str(f))
+            scaled.append(rel.as_posix())
+        except Exception as e:
+            logger.exception("tuning-fix %s: scaling %s failed", h, rel)
+            errors.append(f"{rel.as_posix()}: {type(e).__name__}: {e}")
+    # files with unknown timestamp layout are left alone — surface them instead
+    unscaled = [os.path.basename(p) for p in glob.glob(str(DATA_DIR / "human_feedback" / f"{h}*"))]
+    users = DATA_DIR / "users"
+    if users.is_dir():
+        for u in users.iterdir():
+            unscaled += [f"{u.name}/{os.path.basename(p)}"
+                         for p in glob.glob(str(u / "human_feedback" / f"{h}*"))]
+    return {"factor": round(factor, 6), "scaled": scaled, "errors": errors, "unscaled": unscaled}
+
+
 def _redetect(path: str, full: str, tuning_meta: dict) -> dict:
     """BTC + beat tracking, same fields as /api/chords/detect."""
     from chord_cache import chord_file_for, ensure_chord_bucket, song_hash, update_entry_from_file
@@ -229,6 +338,9 @@ def _redetect(path: str, full: str, tuning_meta: dict) -> dict:
 def _run_fix(rec: _Record):
     from chord_cache import song_hash
     from config import resolve_path
+    if is_excluded(rec.path):
+        rec.status, rec.result = SKIPPED, {"reason": "excluded_folder"}
+        return
     full = resolve_path(rec.path)
     h = song_hash(rec.path)
     if not os.path.isfile(full):
@@ -241,7 +353,7 @@ def _run_fix(rec: _Record):
     from ai.tuning_detect import WRITABLE_EXTS, forced_correction_cents
     cents = a["offset_cents"]
     forced = (not a["fixable"] and a["reason"] == "ambiguous_quarter_tone"
-              and rec.direction in ("down", "up")
+              and rec.direction in DIRECTIONS
               and os.path.splitext(full)[1].lower() in WRITABLE_EXTS)
     if forced:
         cents = forced_correction_cents(a["offset_cents"], rec.direction)
@@ -262,48 +374,224 @@ def _run_fix(rec: _Record):
             "factor": round(c["factor"], 6), "backup": os.path.basename(c["backup"]),
             "duration_before": c["duration_before"], "duration_after": c["duration_after"],
             "human_data_overridden": human, "at": int(time.time())}
+    human_scaled = None
+    if human:
+        rec.step = "scaling human data"
+        human_scaled = _scale_human_data(h, c["factor"])
+        meta["human_time_scaled"] = human_scaled["scaled"]
     rec.step = "redetecting"
     det = _redetect(rec.path, full, meta)
     rec.result = {"analysis": a, "correction": meta, "stashed_files": stashed, "chords": det}
+    if human_scaled is not None:
+        rec.result["human_scaling"] = human_scaled
     logger.info("tuning-fix %s: %+.1f cents, residual %s, %d caches stashed",
                 rec.path, cents, c.get("residual_cents"), stashed)
+
+
+def _failed_future(exc: BaseException) -> Future:
+    f: Future = Future()
+    f.set_exception(exc)
+    return f
+
+
+def _autofix_row(rec: _Record, row: dict):
+    """Fix one just-analyzed scan row inline (scan worker thread), update counters."""
+    child = _Record(id=f"{rec.id}-fix", kind="fix", path=row["path"], force=rec.force,
+                    direction=rec.direction)
+    rec.step = f"修正 {row['path']}"
+    try:
+        _run_fix(child)
+        if child.status == SKIPPED:
+            rec.fix_skipped += 1
+            row["fix"] = "skipped:" + str((child.result or {}).get("reason", ""))
+        else:
+            rec.fixed += 1
+            row["corrected"] = True
+            row["fix"] = "done"
+    except Exception as e:
+        logger.exception("tuning scan+fix %s failed", row["path"])
+        rec.fix_failed += 1
+        row["fix"] = f"error: {type(e).__name__}: {e}"
+    finally:
+        rec.step = ""
+
+
+def _autofix_wanted(rec: _Record, row: dict) -> bool:
+    if not rec.autofix or row.get("corrected"):
+        return False
+    return bool(row.get("fixable")
+                or (rec.direction in DIRECTIONS
+                    and row.get("reason") == "ambiguous_quarter_tone"))
+
+
+_ROW_META = ("path", "title", "artist", "corrected", "fix", "cached", "excluded")
+
+
+def _load_prev_report() -> tuple[list, float]:
+    """Rows of the last report (every row, kept in the next report) + its write time."""
+    try:
+        rep = read_report()
+    except Exception:
+        return [], 0.0
+    if not rep:
+        return [], 0.0
+    return [r for r in rep.get("rows", []) if r.get("path")], float(rep.get("at") or 0)
+
+
+def _reusable(old: dict) -> bool:
+    """May this old row stand in for a fresh analysis?
+
+    Errors and rows without a measurement: never. Rows measured before the
+    stable-pitch gate (no analysis_version) are reused only when they cannot lead
+    to a fix — a fixable / quarter-tone row must be re-measured with the gate.
+    """
+    from ai.tuning_detect import ANALYSIS_VERSION
+    if old.get("offset_cents") is None or str(old.get("reason", "")).startswith("error"):
+        return False
+    if old.get("analysis_version") == ANALYSIS_VERSION:
+        return True
+    return not (old.get("fixable") or old.get("reason") == "ambiguous_quarter_tone")
+
+
+def _done_future(value: dict) -> Future:
+    f: Future = Future()
+    f.set_result(value)
+    return f
 
 
 def _run_scan(rec: _Record):
     from config import resolve_path
     from data_cache import get_library_tracks
-    tracks = [t for t in get_library_tracks()
-              if str(t.get("path", "")).startswith(rec.path)]
+    tracks, excluded = [], 0
+    for t in get_library_tracks():
+        path = str(t.get("path", ""))
+        if not path.startswith(rec.path):
+            continue
+        if is_excluded(path):
+            excluded += 1
+            continue
+        tracks.append(t)
+    rec.excluded = excluded
     rec.total = len(tracks)
     rows = []
     pool = _get_pool()
-    futs = []
-    for t in tracks:
-        full = resolve_path(t["path"])
-        futs.append((t, full, pool.submit(_sub_analyze, full)))
-    for t, full, fut in futs:
+    pending: collections.deque = collections.deque()
+    it = iter(tracks)
+    prev_all, prev_at = _load_prev_report()
+    prev_rows = {r["path"]: r for r in prev_all}
+    _backup_report_once()
+    last_write = time.time()
+
+    def _fill():
+        while len(pending) < _SCAN_WINDOW and not rec.cancel_requested:
+            t = next(it, None)
+            if t is None:
+                return
+            kind = "run"
+            try:
+                full = resolve_path(t["path"])
+                if os.path.exists(full + ".bak"):
+                    # already corrected: nothing to measure, skip the expensive analysis
+                    old = prev_rows.get(t["path"], {})
+                    fut = _done_future({**{k: v for k, v in old.items() if k not in _ROW_META},
+                                        "fixable": False, "reason": "already_corrected"})
+                    kind = "corrected"
+                else:
+                    old = prev_rows.get(t["path"])
+                    try:
+                        # each row remembers when it was measured (a carried-over row keeps
+                        # its own time); rows from older reports fall back to the report time
+                        measured_at = float((old or {}).get("analyzed_at") or prev_at)
+                        unchanged = (old is not None and _reusable(old)
+                                     and os.stat(full).st_mtime <= measured_at)
+                    except OSError:
+                        unchanged = False   # can't stat -> just analyze it again
+                    if unchanged:
+                        fut = _done_future({k: v for k, v in old.items() if k not in _ROW_META})
+                        kind = "reused"
+                    else:
+                        fut = pool.submit(_sub_analyze, full)
+            except Exception as e:
+                full, fut, kind = "", _failed_future(e), "run"
+            pending.append((t, full, fut, kind))
+
+    _fill()
+    while pending:
+        t, full, fut, kind = pending.popleft()
+        _fill()
+        if kind == "corrected":
+            rec.skipped_done += 1
+        elif kind == "reused":
+            rec.reused += 1
         row = {"path": t["path"], "title": t.get("title", ""), "artist": t.get("artist", ""),
-               "corrected": os.path.exists(full + ".bak")}
+               "corrected": kind == "corrected"}
         try:
             row.update(fut.result())
         except Exception as e:
             row.update({"fixable": False, "reason": f"error: {type(e).__name__}: {e}"})
+        if kind == "run" and not str(row.get("reason", "")).startswith("error"):
+            row["analyzed_at"] = int(time.time())
+        elif kind == "reused":
+            row.setdefault("analyzed_at", int(prev_at))
+        if _autofix_wanted(rec, row):
+            _autofix_row(rec, row)
         rows.append(row)
         rec.progress += 1
-        if rec.progress % 100 == 0:
-            _write_report(rec, rows, partial=True)
-    _write_report(rec, rows, partial=False)
+        if time.time() - last_write >= _PARTIAL_WRITE_EVERY_S:
+            _write_report(rec, rows, prev_all, partial=True)
+            last_write = time.time()
+        if rec.cancel_requested:
+            break   # the track in progress (and its fix) is finished; nothing new is started
+    for _, _, fut, _ in pending:
+        fut.cancel()    # only matters after a cancel: drop analyses that have not started
+    cancelled = rec.cancel_requested and rec.progress < rec.total
+    _write_report(rec, rows, prev_all, partial=cancelled, cancelled=cancelled)
     rec.result = {"total": len(rows), "fixable": sum(1 for r in rows if r.get("fixable")),
-                  "report": str(SCAN_REPORT)}
+                  "report": str(SCAN_REPORT), "skipped_done": rec.skipped_done,
+                  "reused": rec.reused, "excluded": rec.excluded,
+                  "no_stable_pitch": sum(1 for r in rows if r.get("reason") == "no_stable_pitch"),
+                  "cancelled": cancelled}
+    if rec.autofix:
+        rec.result.update({"fixed": rec.fixed, "fix_skipped": rec.fix_skipped,
+                           "fix_failed": rec.fix_failed})
+    if cancelled:
+        rec.status = CANCELLED
 
 
-def _write_report(rec: _Record, rows: list, partial: bool):
-    rows = sorted(rows, key=lambda r: -abs(r.get("offset_cents") or 0))
-    data = {"prefix": rec.path, "partial": partial, "scanned": len(rows),
-            "total": rec.total, "at": int(time.time()), "rows": rows}
+def _backup_report_once():
+    """Keep the report the previous code version wrote: copy it aside, never overwrite."""
+    bak = SCAN_REPORT.with_name(SCAN_REPORT.stem + ".before-v2.json")
+    try:
+        if SCAN_REPORT.is_file() and not bak.exists():
+            shutil.copy2(str(SCAN_REPORT), str(bak))
+    except OSError:
+        logger.warning("tuning scan: could not back up the previous report", exc_info=True)
+
+
+def _carry_rows(rows: list, prev_all: list) -> list:
+    """Previous-report rows this scan has not (re)written. Rows under an excluded
+    folder stay for reference but can no longer be fixed."""
+    seen = {r["path"] for r in rows}
+    out = []
+    for r in prev_all:
+        if r["path"] in seen:
+            continue
+        if is_excluded(r["path"]):
+            r = {**r, "excluded": True, "fixable": False}
+        out.append(r)
+    return out
+
+
+def _write_report(rec: _Record, rows: list, prev_all: list, partial: bool,
+                  cancelled: bool = False):
+    carried = _carry_rows(rows, prev_all)
+    merged = sorted(rows + carried, key=lambda r: -abs(r.get("offset_cents") or 0))
+    data = {"prefix": rec.path, "partial": partial, "cancelled": cancelled,
+            "scanned": len(rows), "carried": len(carried), "excluded": rec.excluded,
+            "total": rec.total, "at": int(time.time()), "rows": merged}
     tmp = str(SCAN_REPORT) + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=1)
+        json.dump(data, f, ensure_ascii=False)
     os.replace(tmp, str(SCAN_REPORT))
 
 
@@ -339,18 +627,37 @@ def _evict():
         _jobs.pop(r.id, None)
 
 
-def enqueue(kind: str, path: str, force: bool = False, direction: str = "") -> dict:
+def enqueue(kind: str, path: str, force: bool = False, direction: str = "",
+            autofix: bool = False) -> dict:
     with _lock:
         for r in _jobs.values():
             if r.kind == kind and r.path == path and r.status in (QUEUED, RUNNING):
                 return {"id": r.id, "status": "duplicate"}
         rec = _Record(id=uuid.uuid4().hex[:10], kind=kind, path=path, force=force,
-                      direction=direction or "")
+                      direction=direction or "", autofix=autofix)
         _jobs[rec.id] = rec
         _evict()
     _queue.put(rec.id)
     _ensure_worker()
     return {"id": rec.id, "status": QUEUED}
+
+
+def cancel_scans(job_id: Optional[str] = None) -> dict:
+    """Cancel scan jobs (all of them, or one by id). A queued scan is cancelled at once;
+    a running one stops after the track it is on — its fix is never interrupted
+    mid-write — and writes the report with everything measured so far."""
+    cancelled, stopping = [], []
+    with _lock:
+        for r in _jobs.values():
+            if r.kind != "scan" or (job_id and r.id != job_id):
+                continue
+            if r.status == QUEUED:
+                r.status, r.completed_at = CANCELLED, time.time()
+                cancelled.append(r.id)
+            elif r.status == RUNNING and not r.cancel_requested:
+                r.cancel_requested = True
+                stopping.append(r.id)
+    return {"cancelled": cancelled, "stopping": stopping}
 
 
 def get_status(job_id: Optional[str] = None) -> dict:
@@ -367,8 +674,8 @@ def _worker():
     while True:
         jid = _queue.get()
         rec = _jobs.get(jid)
-        if rec is None:
-            continue
+        if rec is None or rec.status != QUEUED:
+            continue    # evicted, or cancelled while it was waiting
         rec.status, rec.started_at = RUNNING, time.time()
         try:
             (_run_scan if rec.kind == "scan" else _run_fix)(rec)

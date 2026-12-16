@@ -22,17 +22,21 @@ class SongReq(BaseModel):
     hash: Optional[str] = None
     force: bool = False
     # quarter-tone songs only: which grid note to land on (else skipped)
-    direction: Optional[Literal["down", "up"]] = None
+    direction: Optional[Literal["down", "up", "nearest"]] = None
 
 
 class ScanReq(BaseModel):
     prefix: str = ""
+    # scan+fix: fix every fixable row right after it is analyzed (no waiting for the full scan)
+    fix: bool = False
+    force: bool = False
+    direction: Optional[Literal["down", "up", "nearest"]] = None
 
 
 class BatchFixReq(BaseModel):
     paths: Optional[list[str]] = None   # None -> every fixable row in the scan report
     force: bool = False
-    direction: Optional[Literal["down", "up"]] = None  # also takes quarter-tone rows
+    direction: Optional[Literal["down", "up", "nearest"]] = None  # also takes quarter-tone rows
 
 
 def _path_of(req: SongReq) -> str:
@@ -92,7 +96,22 @@ def tuning_revert(req: SongReq, _: str = Depends(get_admin_user)):
 @router.post("/scan")
 def tuning_scan(req: ScanReq, _: str = Depends(get_admin_user)):
     """Batch scan every library track whose path starts with ``prefix``."""
-    return tq.enqueue("scan", normalize_prefix(req.prefix))
+    return tq.enqueue("scan", normalize_prefix(req.prefix), force=req.force,
+                      direction=req.direction or "", autofix=req.fix)
+
+
+class CancelReq(BaseModel):
+    id: Optional[str] = None   # None -> every scan job
+
+
+@router.post("/scan/cancel")
+def tuning_scan_cancel(req: CancelReq, _: str = Depends(get_admin_user)):
+    """Stop scan(s): queued ones at once, a running one after the track it is on.
+    The report keeps everything analyzed so far (plus the previous report's rows)."""
+    res = tq.cancel_scans(req.id)
+    if not res["cancelled"] and not res["stopping"]:
+        raise HTTPException(status_code=404, detail="no running or queued scan")
+    return res
 
 
 def normalize_prefix(prefix: str) -> str:

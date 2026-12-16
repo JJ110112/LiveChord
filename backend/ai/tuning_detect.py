@@ -42,6 +42,21 @@ OUTLIER_MAD_K = 3.0
 OUTLIER_FLOOR_CENTS = 10.0
 MAX_DROP_FRAC = 0.25
 
+# Stable-pitch gate. Water, rain, birds, white noise have no steady pitch, so any
+# "tuning offset" measured on them is meaningless and rewriting the file is pointless.
+# A window counts as tonal when enough active frames carry a spectral peak that sits
+# at the same frequency (+-1 bin) for >= PEAK_MIN_FRAMES consecutive frames.
+# Calibrated on synthetic signals only (piano-like chords 0.88-0.92, noise/water/rain/
+# ocean/birds 0.00-0.01, piano at 0 dB SNR 0.16): re-check on real library files.
+PEAK_PROMINENCE_DB = 12.0   # peak must stand this far above the local spectral level
+PEAK_MIN_FRAMES = 8         # ~93 ms at hop 512 / 22.05 kHz
+MIN_TONAL_FRAC = 0.25       # share of active frames with a steady peak -> window is tonal
+MIN_TONAL_WINDOW_SHARE = 0.5  # tonal windows / analysed windows -> song has a stable pitch
+
+# Bump when the gating logic changes; report rows carry it so a fixable row measured
+# by an older analysis is re-measured instead of reused.
+ANALYSIS_VERSION = 2
+
 WRITABLE_EXTS = (".flac", ".wav")
 
 
@@ -86,29 +101,75 @@ def _robust_stats(cents: list[float]) -> tuple[float, float, list[int]]:
     return mean, spread, sorted(dropped)
 
 
+def tonal_fraction(chunk, sr: int) -> float:
+    """Share of active frames that hold a steady spectral peak (0..1).
+
+    Noise-like material (water, rain, wind, white noise, most bird song) scores
+    ~0; music with sustained notes scores well above MIN_TONAL_FRAC.
+    """
+    import librosa
+    import numpy as np
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+
+    peak = float(np.max(np.abs(chunk))) if len(chunk) else 0.0
+    if peak <= 0.0:
+        return 0.0
+    n_fft = 2048
+    S = np.abs(librosa.stft((chunk / peak).astype(np.float32),
+                            n_fft=n_fft, hop_length=512)) ** 2
+    freqs = librosa.fft_frequencies(sr=sr, n_fft=n_fft)
+    band = (freqs >= 80.0) & (freqs <= 4000.0)
+    L = 10.0 * np.log10(S[band] + 1e-12)
+    prominence = L - uniform_filter1d(L, 41, axis=0, mode="nearest")
+    peaks = (prominence > PEAK_PROMINENCE_DB) & (L >= maximum_filter1d(L, 3, axis=0))
+    near = maximum_filter1d(peaks.astype(np.uint8), 3, axis=0).astype(bool)
+    steady = peaks.copy()
+    for k in range(1, PEAK_MIN_FRAMES):
+        steady[:, k:] &= near[:, :-k]    # peak here AND a peak (+-1 bin) k frames earlier
+        steady[:, :k] = False
+    energy = S[band].sum(axis=0)
+    active = energy > np.percentile(energy, 20)
+    if not active.any():
+        return 0.0
+    return float(steady.any(axis=0)[active].mean())
+
+
 def analyze_tuning(audio_path: str) -> dict:
     """Measure the global tuning offset of one file.
 
-    Returns {offset_cents, spread_cents, windows, n_windows, fixable, reason}.
-    ``offset_cents`` > 0 means the recording is sharp.
+    Returns {offset_cents, spread_cents, windows, n_windows, tonal_windows,
+    tonal_frac, analysis_version, fixable, reason}. ``windows`` holds only the
+    windows with a stable pitch. ``offset_cents`` > 0 means the recording is sharp.
     """
     import librosa
     import numpy as np
 
     y, sr = librosa.load(audio_path, sr=ANALYZE_SR, mono=True)
     seg = int(WINDOW_S * sr)
-    windows = []
+    windows, fracs, analysed = [], [], 0
     for i in range(0, max(1, len(y) - seg // 2), seg):
         chunk = y[i:i + seg]
         if len(chunk) < sr * 5 or float(np.sqrt(np.mean(chunk ** 2))) < 1e-3:
             continue  # too short or silent
+        analysed += 1
+        frac = tonal_fraction(chunk, sr)
+        fracs.append(frac)
+        if frac < MIN_TONAL_FRAC:
+            continue  # no steady pitch in this window: its tuning estimate is noise
         windows.append(round(float(librosa.estimate_tuning(y=chunk, sr=sr)) * 100.0, 1))
 
-    out = {"windows": windows, "n_windows": len(windows),
+    out = {"windows": windows, "n_windows": len(windows), "tonal_windows": len(windows),
+           "tonal_frac": round(float(np.median(fracs)), 3) if fracs else 0.0,
+           "analysis_version": ANALYSIS_VERSION,
            "offset_cents": 0.0, "spread_cents": 0.0,
            "fixable": False, "reason": ""}
-    if len(windows) < MIN_WINDOWS:
+    if analysed < MIN_WINDOWS:
+        out["n_windows"] = analysed
         out["reason"] = "too_short"
+        return out
+    out["n_windows"] = analysed
+    if len(windows) < MIN_WINDOWS or len(windows) / analysed < MIN_TONAL_WINDOW_SHARE:
+        out["reason"] = "no_stable_pitch"
         return out
     _, spread_all = _circular_stats(windows)
     mean, spread, dropped = _robust_stats(windows)
@@ -137,14 +198,18 @@ def forced_correction_cents(offset_cents: float, direction: str) -> float:
     The measured offset only says where the song sits between two grid
     notes. "down" lowers it to the grid note below, "up" raises it to the
     one above; the result is in tune either way, a semitone apart in key.
+    "nearest" picks whichever of the two is the smaller shift (offset -46
+    -> raise 46 cents; +46 -> lower 46 cents).
     Return value uses correct_file's sign (> 0 = lower the pitch).
     """
     down = offset_cents % 100.0  # +49.7 -> 49.7, -48 -> 52
+    if direction == "nearest":
+        direction = "down" if down <= 50.0 else "up"
     if direction == "down":
         return round(down, 1)
     if direction == "up":
         return round(down - 100.0, 1)
-    raise ValueError(f"direction must be 'down' or 'up', got {direction!r}")
+    raise ValueError(f"direction must be 'down', 'up' or 'nearest', got {direction!r}")
 
 
 def _copy_flac_tags(src: str, dst: str) -> None:

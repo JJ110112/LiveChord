@@ -11,7 +11,7 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <script>(function(){try{var t=localStorage.getItem('livechord_theme');if(/^(light|forest|sakura|sunny|sky)$/.test(t))document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
-  <script src="/js/i18n.js?v=92"></script>
+  <script src="/js/i18n.js?v=93"></script>
   <link rel="stylesheet" href="/css/base.css?v=5">
   <link rel="stylesheet" href="/css/home.css?v=82">
   <script>
@@ -437,22 +437,21 @@
           <label style="font-size:12px; color:var(--text-dim); display:flex; align-items:center; gap:4px;" title="有人工校對資料的歌預設跳過；勾選後仍會修正並重新偵測（users/ 下的人工資料不會被刪）">
             <input type="checkbox" id="tuningForce" style="margin:0;"> 含人工資料
           </label>
-          <select id="tuningDirection" class="num-input" style="width:auto;" title="接近四分之一音（偏 45–50¢）的歌無法自動判斷該往哪個音靠；選方向後「修正 / 全部修正」也會處理這些歌。兩個方向都會變準，調性相差半音">
+          <select id="tuningDirection" class="num-input" style="width:auto;" title="接近四分之一音（偏 45–50¢）的歌無法自動判斷該往哪個音靠；選方向後「修正 / 掃描+修正」也會處理這些歌。兩個方向都會變準，調性相差半音">
             <option value="">四分音：跳過</option>
             <option value="down">四分音：往下修</option>
             <option value="up">四分音：往上修</option>
+            <option value="nearest">四分音：就近修（幅度最小）</option>
           </select>
           <span id="tuningStatus" style="font-size:11px;color:var(--text-dim);"></span>
         </div>
         <div class="actions" style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:6px;">
           <span style="font-size:12px; color:var(--text-dim); white-space:nowrap;">批次</span>
           <input type="text" id="tuningPrefix" placeholder="路徑前綴，如 @1/Relax/（空白 = 全曲庫，很久）" class="num-input" style="flex:1; max-width:260px; text-align:left;">
-          <button id="btnTuningScan">掃描</button>
-          <button id="btnTuningReport">報告</button>
-          <button id="btnTuningBatchFix" title="修正報告中所有可修正、尚未修正的歌">全部修正</button>
+          <button id="btnTuningScanFix" title="邊掃描邊修正：每分析完一首，可修正的歌立刻修（原檔保留 .bak、重新偵測和弦），不必等整個前綴掃完。含人工資料 / 四分音方向的設定同「修正」">掃描+修正</button>
+          <button id="btnTuningScanCancel" style="display:none" title="停止掃描：正在處理的那一首（含修正）會做完，已分析的結果全部寫進報告，之後再按「掃描+修正」會沿用，不必重掃">取消掃描</button>
           <span id="tuningBatchStatus" style="font-size:11px;color:var(--text-dim);"></span>
         </div>
-        <div id="tuningOutput" style="display:none;margin-top:6px;max-height:260px;overflow:auto;font-size:11px;line-height:1.5;color:var(--text-dim);font-family:Consolas,monospace;white-space:pre-wrap;word-break:break-word;"></div>
       </div>
       <div class="actions" style="margin-bottom:8px; display:flex; gap:6px; align-items:center; padding:6px; border:1px dashed var(--border); border-radius:4px;">
         <span style="font-size:12px; color:var(--text-dim); white-space:nowrap;">🎹 RH melody</span>
@@ -1600,26 +1599,43 @@ window._lcIsBeta = (function() {
     stable_offset: "穩定偏移，可修正", in_tune: "音準正常", drifting: "音高漂移（不自動修正）",
     ambiguous_quarter_tone: "接近四分之一音，無法判斷方向", unsupported_format: "非 FLAC/WAV，不重新編碼",
     too_short: "太短", human_data: "有人工資料，已跳過", already_corrected: "已修正過",
+    no_stable_pitch: "沒有穩定音高（水聲／鳥鳴／白噪音等），不修正", excluded_folder: "排除資料夾（Ambient Sounds），不修正",
   };
   const _fmtCents = c => (c > 0 ? "+" : "") + c + "¢";
   let _tuningPollTimer = null;
+  function _tuningScanText(r) {
+    let t = `${r.cancel_requested ? "取消中，等目前這首做完… " : "掃描中 "}${r.progress}/${r.total}`;
+    if (r.excluded) t += `（排除 Ambient Sounds 等 ${r.excluded} 首）`;
+    if (r.skipped_done || r.reused) t += `（略過已修正 ${r.skipped_done||0}｜沿用舊結果 ${r.reused||0}）`;
+    if (r.autofix) {
+      t += `｜已修正 ${r.fixed}｜跳過 ${r.fix_skipped}｜失敗 ${r.fix_failed}`;
+      if (r.step) t += `｜${r.step}`;
+    }
+    return t;
+  }
   function _tuningPoll(jobId, statusEl) {
     clearInterval(_tuningPollTimer);
     _tuningPollTimer = setInterval(async () => {
       try {
         const r = await fetch(`/api/admin/tuning/status?id=${jobId}`).then(x => x.json());
         if (r.status === "queued" || r.status === "running") {
+          if (r.kind === "scan") $("#btnTuningScanCancel").style.display = "";
           statusEl.textContent = r.kind === "scan"
-            ? `掃描中 ${r.progress}/${r.total}` : `處理中：${r.step || r.status}`;
+            ? _tuningScanText(r) : `處理中：${r.step || r.status}`;
           return;
         }
         clearInterval(_tuningPollTimer);
+        if (r.kind === "scan") $("#btnTuningScanCancel").style.display = "none";
         const res = r.result || {};
         if (r.status === "error") {
           statusEl.textContent = "失敗：" + r.error;
+        } else if (r.status === "cancelled") {
+          statusEl.textContent = `已取消：分析 ${r.progress}/${r.total} 首，結果已寫入報告`
+            + (r.autofix ? `｜已修正 ${r.fixed}｜跳過 ${r.fix_skipped}｜失敗 ${r.fix_failed}` : "")
+            + "（再按「掃描+修正」會沿用已掃過的）";
         } else if (r.kind === "scan") {
-          statusEl.textContent = `掃描完成：${res.total} 首，可修正 ${res.fixable} 首`;
-          $("#btnTuningReport").click();
+          statusEl.textContent = `掃描完成：${res.total} 首，可修正 ${res.fixable} 首，無穩定音高 ${res.no_stable_pitch || 0} 首`
+            + (r.autofix ? `｜已修正 ${r.fixed}｜跳過 ${r.fix_skipped}｜失敗 ${r.fix_failed}` : "");
         } else if (r.status === "skipped") {
           statusEl.textContent = "跳過：" + (_tuningReason[res.reason] || res.reason)
             + (res.human ? `（${res.human.join(", ")}）` : "");
@@ -1662,52 +1678,67 @@ window._lcIsBeta = (function() {
       st.textContent = `已還原（恢復 ${r.restored_files} 個檔案）`;
     } catch (e) { st.textContent = "失敗：" + e.message; }
   });
-  $("#btnTuningScan").addEventListener("click", async () => {
+  $("#btnTuningScanFix").addEventListener("click", async () => {
     const st = $("#tuningBatchStatus");
+    const prefix = $("#tuningPrefix").value.trim();
+    const dir = $("#tuningDirection").value;
+    if (!confirm(`對前綴「${prefix || "全曲庫"}」邊掃描邊修正：每首可修正的歌分析完就立刻修改 NAS 原檔（保留 .bak）並重新偵測和弦`
+      + (dir ? `，四分音歌${dir === "nearest" ? "就近（幅度最小）" : dir === "down" ? "往下" : "往上"}修` : "")
+      + ($("#tuningForce").checked ? "，含人工資料的歌也會修" : "")
+      + "。確定？")) return;
     try {
-      const r = await _tuningPost("/api/admin/tuning/scan", { prefix: $("#tuningPrefix").value.trim() });
-      st.textContent = "掃描已排入…";
+      const r = await _tuningPost("/api/admin/tuning/scan", { prefix, fix: true,
+        force: $("#tuningForce").checked, direction: dir || null });
+      st.textContent = r.status === "duplicate" ? "此前綴已有掃描進行中，接回進度…" : "掃描+修正已排入…";
+      $("#btnTuningScanCancel").style.display = "";
       _tuningPoll(r.id, st);
     } catch (e) { st.textContent = "失敗：" + e.message; }
   });
-  $("#btnTuningReport").addEventListener("click", async () => {
-    const out = $("#tuningOutput"), st = $("#tuningBatchStatus");
-    const res = await fetch("/api/admin/tuning/scan/report");
-    const rep = await res.json().catch(() => ({}));
-    if (!res.ok) { st.textContent = rep.detail || "沒有報告"; return; }
-    const quarter = r => r.reason === "ambiguous_quarter_tone" && !r.corrected;
-    const pending = rep.rows.filter(r => r.fixable && !r.corrected).length;
-    const nQuarter = rep.rows.filter(quarter).length;
-    const lines = rep.rows.filter(r => Math.abs(r.offset_cents || 0) >= 10 || r.corrected).map(r =>
-      `${r.corrected ? "✔" : r.fixable ? "●" : quarter(r) ? "◐" : "·"}${_fmtCents(r.offset_cents)} ±${r.spread_cents}  `
-      + `${_tuningReason[r.reason] || r.reason}  ${r.path}`);
-    out.textContent = `前綴「${rep.prefix || "(全部)"}」${rep.partial ? "（掃描中）" : ""}：`
-      + `已掃 ${rep.scanned}/${rep.total}，待修正 ${pending} 首`
-      + (nQuarter ? `，四分音 ${nQuarter} 首（選方向後可修正）` : "")
-      + `\n● 可修正  ◐ 四分音  ✔ 已修正  · 不處理\n\n`
-      + (lines.join("\n") || "（沒有偏移 ≥10¢ 的歌）");
-    out.style.display = "block";
-  });
-  $("#btnTuningBatchFix").addEventListener("click", async () => {
+  $("#btnTuningScanCancel").addEventListener("click", async () => {
+    if (!confirm("取消掃描？正在處理的那一首會先做完（修正不會被切斷），已分析的結果都保留在報告裡。")) return;
     const st = $("#tuningBatchStatus");
-    const dir = $("#tuningDirection").value;
-    if (!confirm("修正報告中所有可修正的歌" + (dir ? `，含四分音歌（${dir === "down" ? "往下" : "往上"}修）` : "")
-      + "（修改 NAS 原檔，保留 .bak）？")) return;
     try {
-      const r = await _tuningPost("/api/admin/tuning/fix/batch", { force: $("#tuningForce").checked,
-        direction: $("#tuningDirection").value || null });
-      st.textContent = `已排入 ${r.queued} 首…`;
-      clearInterval(_tuningPollTimer);
-      _tuningPollTimer = setInterval(async () => {
-        const s = await fetch("/api/admin/tuning/status").then(x => x.json()).catch(() => null);
-        if (!s) return;
-        const fixes = s.jobs.filter(j => j.kind === "fix");
-        const cnt = k => fixes.filter(j => j.status === k).length;
-        st.textContent = `剩 ${s.pending}｜完成 ${cnt("done")}｜跳過 ${cnt("skipped")}｜失敗 ${cnt("error")}`;
-        if (!s.pending) clearInterval(_tuningPollTimer);
-      }, 4000);
-    } catch (e) { st.textContent = "失敗：" + e.message; }
+      await _tuningPost("/api/admin/tuning/scan/cancel", {});
+      st.textContent = "取消中，等目前這首做完…";
+    } catch (e) { st.textContent = "取消失敗：" + e.message; }
   });
+  function _tuningBatchPoll(st) {
+    clearInterval(_tuningPollTimer);
+    _tuningPollTimer = setInterval(async () => {
+      const s = await fetch("/api/admin/tuning/status").then(x => x.json()).catch(() => null);
+      if (!s || !s.jobs) return;
+      const fixes = s.jobs.filter(j => j.kind === "fix");
+      const cnt = k => fixes.filter(j => j.status === k).length;
+      st.textContent = `剩 ${s.pending}｜完成 ${cnt("done")}｜跳過 ${cnt("skipped")}｜失敗 ${cnt("error")}`;
+      if (!s.pending) clearInterval(_tuningPollTimer);
+    }, 4000);
+  }
+  // 重新進入頁面時接回進行中的掃描 / 批次修正（job 在後端記憶體，輪詢原本只綁在點擊事件上）
+  (async function _tuningResume() {
+    const st = $("#tuningBatchStatus");
+    try {
+      const s = await fetch("/api/admin/tuning/status").then(x => x.json());
+      const active = (s.jobs || []).filter(j => j.status === "queued" || j.status === "running");
+      const scan = active.find(j => j.kind === "scan");
+      if (scan) {
+        $("#tuningPrefix").value = scan.path || "";
+        $("#btnTuningScanCancel").style.display = "";
+        st.textContent = _tuningScanText(scan) + "（已恢復進度顯示）";
+        _tuningPoll(scan.id, st);
+        return;
+      }
+      if (active.some(j => j.kind === "fix")) {
+        _tuningBatchPoll(st);
+        return;
+      }
+      // 沒有進行中的 job：若報告停在 partial，代表伺服器重啟或掃描中斷
+      const rep = await fetch("/api/admin/tuning/scan/report").then(x => x.ok ? x.json() : null).catch(() => null);
+      if (rep && rep.partial) {
+        $("#tuningPrefix").value = rep.prefix || "";
+        st.textContent = `上次掃描已中斷（${rep.scanned}/${rep.total}，前綴「${rep.prefix || "全部"}」）— 按「掃描+修正」會沿用已掃過的結果繼續`;
+      }
+    } catch (e) { /* not admin / endpoint unavailable — ignore */ }
+  })();
 
   $("#btnAccRecompute").addEventListener("click", async () => {
     const ident = _parseSongIdentifier($("#accRecomputePath").value);
