@@ -10,6 +10,8 @@ venv/
 
 # MIDI test library (user-provided, Phase 4 POC; possibly licensed content)
 E-POP/
+# Phase 4 MIDI reverse-ID index (~1 GB on the NUC, tools/build_chroma_index.py)
+/Database/
 
 # Soundfonts for pretty_midi.fluidsynth (large SF2/SF3 binaries, user-downloaded)
 soundfonts/
