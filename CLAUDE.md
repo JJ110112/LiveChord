@@ -29,8 +29,8 @@ The beta-mode code paths, dual-instance scripts, and `LIVECHORD_MODE=beta`/`publ
 2. **QA on PC localhost first**. Options:
    - PC personal local on 8803 via [start_personal_local.bat](start_personal_local.bat) — same `LIVECHORD_MODE=personal` semantics as NUC, isolated `data/` so experiments don't touch the NUC corpus
    - Direct QA against NUC 8800 over LAN once the change is shipped (the only live target)
-3. **Ship to V:\ only after local QA passes**. Copy via `cp` + verify with `diff -q`
-4. **Restart NUC after backend `.py` changes**: uvicorn has no `--reload` in prod, so changes don't take effect until restart. AI agents can self-trigger via `ssh nuc "schtasks /run /tn LiveChordRestart"` (or run [restart_nuc.bat](restart_nuc.bat)), then poll `curl http://192.168.50.6:8800/` until 200 (~4s) before continuing tests. Requires hitea logged into NUC desktop (interactive task constraint). **Do NOT use `ssh nuc "C:\LiveChord\restart.bat"` directly** — SSH lands in Windows session 0, the `start "..." python ...` inside fails to spawn a new console, and the OLD uvicorn gets killed without a replacement (verified live, took 8800 down on 2026-05-19). The schtasks indirection runs `restart.bat` in hitea's interactive session where `start` works normally. Restart is briefly destructive to anyone playing — confirm with user first if production-impacting
+3. **Ship via git, only after local QA passes**: commit, `git push`, then run [deploy_nuc.ps1](deploy_nuc.ps1) from the PC (`-DryRun` first shows what would change). The NUC does `git pull --ff-only`; **never copy files to `V:\`** (a copy leaves the NUC's git blind to the change — that is how it ended up 238 commits behind with hundreds of untracked files on 2026-12-16)
+4. **Restart NUC after backend `.py` changes** (`deploy_nuc.ps1` does this for you, after asking, only when a backend `.py` or requirements file changed): uvicorn has no `--reload` in prod, so changes don't take effect until restart. AI agents can self-trigger via `ssh nuc "schtasks /run /tn LiveChordRestart"` (or run [restart_nuc.bat](restart_nuc.bat)), then poll `curl http://192.168.50.6:8800/` until 200 (~4s) before continuing tests. Requires hitea logged into NUC desktop (interactive task constraint). **Do NOT use `ssh nuc "C:\LiveChord\restart.bat"` directly** — SSH lands in Windows session 0, the `start "..." python ...` inside fails to spawn a new console, and the OLD uvicorn gets killed without a replacement (verified live, took 8800 down on 2026-05-19). The schtasks indirection runs `restart.bat` in hitea's interactive session where `start` works normally. Restart is briefly destructive to anyone playing — confirm with user first if production-impacting
 
 **When stopping to ask before acting**:
 - Any backend change that touches `process_audit`, `feedback.db`, `auth.db`, `settings_personal.json`, `settings_shared.json`, `youtube_library_map`, or training-corpus state under `data/` — beta-era user data is now AI training input, regressions are silent
@@ -58,15 +58,28 @@ Two AI agents work on this repo in parallel on different hardware. Neither works
 - **Merging into `master` is deliberate, never routine**: rebase the branch on `master` first, run `python -m pytest backend/tests -q` and [tools/lint_async_handlers.py](tools/lint_async_handlers.py), then merge with `--no-ff` so the merge is one revertable commit. Files both branches are likely to touch and that need a human look when they conflict: [frontend/js/player.js](frontend/js/player.js), [frontend/player.html](frontend/player.html), [backend/ai_api.py](backend/ai_api.py), `?v=` cache-bust numbers, `DICT_VERSION` in [frontend/js/i18n.js](frontend/js/i18n.js) and the i18n JSON files (take the higher number, never both)
 - After a merge, re-sync V:\ from the merged tree and restart the NUC; a cache-bust number that went backwards is the classic sign of a bad merge
 
-## Deploy Sync (QA §590 防線5)
+## Deploy Sync (git-based, since 2026-12-16)
 
-After any code change:
-- Backend `.py` → copy to matching path under `V:\backend\`
-- Frontend `.html`/`.js`/`.css` → copy to matching path under `V:\frontend\`
-- Dev-only tests (`backend/tests/**`) are not part of the NUC runtime deploy surface. Do not treat their V:\ drift as a runtime sync failure; leave them unsynced unless doing explicit housekeeping.
-- Research/evaluation tools that run from the dev repo against `V:\data` are also not runtime deploy surface, even when their helpers live under `backend/ai/` for import hygiene. Examples: report/evaluation scripts under `tools/` and helper modules only imported by those scripts. If a backend module is imported by `main.py`, an API route, `process_queue`, or another live worker, then it is runtime and must be synced to `V:\backend\`.
-- Verify with `diff -q` after copy
+`V:\` is the PC's view of the NUC runtime tree `C:\LiveChord`. Code reaches it **only** through git:
+
+- Single source of truth: GitHub `pc-5080/ai-quality`. PC commits + pushes, the NUC `git pull --ff-only`. `deploy_nuc.ps1` wraps this over `ssh nuc` and refuses to run when the PC has unpushed commits, the NUC is not on `pc-5080/ai-quality`, or the NUC has modified tracked files. It never rebases, force-switches or overwrites anything
+- After a deploy: backend `.py` changes need the restart described above; frontend-only changes just need a hard reload (and the `?v=N` / `DICT_VERSION` bumps from the cache-bust rules). The script warns when js/css changed without any html change
+- Dev-only tests (`backend/tests/**`, `tests/**`) arrive with the pull but are not runtime — never treat them as a sync failure
+- Research/evaluation tools that run from the dev repo against `V:\data` are not runtime either, even when their helpers live under `backend/ai/`. If a backend module is imported by `main.py`, an API route, `process_queue`, or another live worker, it is runtime
+- Never `cp`/`robocopy` into `V:\` and never edit files there: untracked or hand-edited files make the next `git pull` fail ("untracked working tree files would be overwritten") and hide real differences
 - `W:\` is **not** the runtime — edits there are silent no-ops for the server
+- Verify a deploy with `ssh nuc "git -C C:\LiveChord rev-parse --short HEAD"` (must equal the PC's pushed HEAD) and `git -C C:\LiveChord status -sb` (no `M` lines; `??` under `data/` is normal)
+
+## NUC git rules (developing on the NUC)
+
+`C:\LiveChord` is the runtime: it must always be on `pc-5080/ai-quality` with **no uncommitted tracked changes**.
+
+- **Developing on the NUC** (e.g. needs the real audio setup): do it in a separate worktree — `git -C C:\LiveChord worktree add C:\LiveChord-dev -b nuc/<topic> pc-5080/ai-quality` — and test there on the isolated 8803 instance ([start_personal_local.bat](start_personal_local.bat)). Commit and push `nuc/<topic>`; on the PC merge it into `pc-5080/ai-quality` (rebase first, tests green), push, then `deploy_nuc.ps1`
+- **Emergency hotfix straight in `C:\LiveChord`**: allowed, but commit and push from there in the same sitting. `deploy_nuc.ps1` aborts on a dirty NUC tree precisely so nothing is silently lost
+- **Do not** `git pull --rebase` or `checkout -f` on the NUC from a different branch: before 2026-12-16 the NUC sat on `feature/beta-productization` with its own commit; a plain `pull --rebase` aborted halfway and an earlier `git stash` had already reverted the running frontend. If the NUC ever is on the wrong branch, first `git branch backup/nuc-<date> HEAD && git push origin backup/nuc-<date>`, compare `git diff --name-status origin/pc-5080/ai-quality`, only then `git checkout -f -B pc-5080/ai-quality origin/pc-5080/ai-quality`
+- Anything under `data/` is runtime/user data and stays untracked on the NUC; the "ask before touching" list above still applies
+
+**Cowork / chat sessions cannot deploy**: their sandbox cannot reach `V:\`, `ssh nuc` or `git push`, and its git (no autocrlf) shows every CRLF file as modified — `git add` explicit paths only, never `-A`. Use the Claude Code session on the PC for deploys.
 
 ## UI QA (feedback_playwright_qa)
 
