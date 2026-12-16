@@ -9,6 +9,9 @@ Detection: librosa.estimate_tuning per 30 s window, circular median (the
 offset wraps at +-50 cents), circular spread as a consistency check. A
 song is fixable only when the offset is clearly non-zero AND stable — a
 drifting tape or a deliberately detuned piece is reported, never fixed.
+Stability is judged after dropping a few outlier windows (see _robust_stats):
+Wham! "Last Christmas" measured -35 -35 -9 -16 -20 -19 -18 -19 -16 and was
+refused as drifting (spread 8.2) because of two poorly estimated windows.
 
 Correction: resample so pitch AND speed are both restored (the original
 fault is playback speed, so stretching only the pitch would leave the
@@ -22,6 +25,7 @@ from __future__ import annotations
 
 import math
 import os
+import statistics
 from typing import Optional
 
 ANALYZE_SR = 22050
@@ -30,6 +34,13 @@ MIN_OFFSET_CENTS = 10.0   # below this it is within normal recording tolerance
 MAX_OFFSET_CENTS = 45.0   # near a quarter-tone the nearest grid is ambiguous
 MAX_SPREAD_CENTS = 8.0    # windows disagree more than this -> drift, not offset
 MIN_WINDOWS = 3
+# A few windows (quiet intro, a-cappella bridge, fade-out) estimate badly on an
+# otherwise stable song. Windows further than max(K * 1.4826 * MAD, FLOOR) from
+# the median are dropped before the spread check — at most MAX_DROP_FRAC of
+# them, so a genuinely drifting tape (wide MAD, nothing stands out) still fails.
+OUTLIER_MAD_K = 3.0
+OUTLIER_FLOOR_CENTS = 10.0
+MAX_DROP_FRAC = 0.25
 
 WRITABLE_EXTS = (".flac", ".wav")
 
@@ -44,6 +55,35 @@ def _circular_stats(cents: list[float]) -> tuple[float, float]:
     # circular std, mapped back to cents
     spread = math.sqrt(-2.0 * math.log(r)) / (2 * math.pi) * 100.0 if r > 0 else 50.0
     return mean, spread
+
+
+def _wrap_cents(c: float) -> float:
+    """Map a cent difference onto (-50, 50]."""
+    return (c + 50.0) % 100.0 - 50.0
+
+
+def _robust_stats(cents: list[float]) -> tuple[float, float, list[int]]:
+    """Circular mean + spread after dropping outlier windows.
+
+    Returns (mean, spread, dropped_indices). Nothing is dropped when no window
+    sits clearly away from the rest, so a drifting recording keeps its wide
+    spread and is still reported as drifting.
+    """
+    mean0, spread0 = _circular_stats(cents)
+    n = len(cents)
+    dev = [_wrap_cents(c - mean0) for c in cents]
+    med = statistics.median(dev)
+    absdev = [abs(d - med) for d in dev]
+    mad = statistics.median(absdev)
+    thr = max(OUTLIER_MAD_K * 1.4826 * mad, OUTLIER_FLOOR_CENTS)
+    candidates = sorted((i for i in range(n) if absdev[i] > thr), key=lambda i: -absdev[i])
+    max_drop = max(0, min(int(n * MAX_DROP_FRAC), n - MIN_WINDOWS))
+    dropped = set(candidates[:max_drop])
+    if not dropped:
+        return mean0, spread0, []
+    kept = [c for i, c in enumerate(cents) if i not in dropped]
+    mean, spread = _circular_stats(kept)
+    return mean, spread, sorted(dropped)
 
 
 def analyze_tuning(audio_path: str) -> dict:
@@ -70,9 +110,12 @@ def analyze_tuning(audio_path: str) -> dict:
     if len(windows) < MIN_WINDOWS:
         out["reason"] = "too_short"
         return out
-    mean, spread = _circular_stats(windows)
+    _, spread_all = _circular_stats(windows)
+    mean, spread, dropped = _robust_stats(windows)
     out["offset_cents"] = round(mean, 1)
     out["spread_cents"] = round(spread, 1)
+    out["spread_all_cents"] = round(spread_all, 1)
+    out["outlier_windows"] = dropped
     ext = os.path.splitext(audio_path)[1].lower()
     if abs(mean) < MIN_OFFSET_CENTS:
         out["reason"] = "in_tune"

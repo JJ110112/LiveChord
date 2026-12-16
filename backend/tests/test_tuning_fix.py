@@ -33,6 +33,37 @@ def test_circular_mean_wraps_at_quarter_tone():
     assert spread < 3
 
 
+def test_outlier_windows_do_not_make_a_stable_song_drifting():
+    # Wham! "Last Christmas": two badly estimated windows (-35) used to push
+    # the spread to 8.2 > MAX_SPREAD_CENTS and the song was refused as drifting.
+    w = [-35.0, -35.0, -9.0, -16.0, -20.0, -19.0, -18.0, -19.0, -16.0]
+    _, spread_all = td._circular_stats(w)
+    assert spread_all > td.MAX_SPREAD_CENTS
+    mean, spread, dropped = td._robust_stats(w)
+    assert dropped == [0, 1]
+    assert spread < td.MAX_SPREAD_CENTS
+    assert -20 < mean < -14
+
+
+def test_real_drift_is_still_drifting():
+    # A tape whose pitch wanders has no clear outliers (wide MAD), so nothing
+    # is dropped and the spread stays above the threshold.
+    w = [-40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0]
+    mean, spread, dropped = td._robust_stats(w)
+    assert dropped == []
+    assert spread > td.MAX_SPREAD_CENTS
+
+
+def test_outlier_drop_is_capped_and_wraps_at_quarter_tone():
+    # at most 25 % of windows, never below MIN_WINDOWS kept
+    w = [-18.0, -18.0, -18.0, -18.0, 30.0, 30.0, 30.0, 30.0]
+    _, _, dropped = td._robust_stats(w)
+    assert len(dropped) <= 2
+    # +48 / -48 are neighbours on the circle: not outliers of each other
+    _, spread, dropped = td._robust_stats([48.0, -48.0, 49.0, -49.0, 48.5])
+    assert dropped == [] and spread < 4
+
+
 def test_stable_offset_is_fixable_and_fix_restores_pitch(tmp_path):
     p = str(tmp_path / "song.flac")
     _tone(p, 35)
