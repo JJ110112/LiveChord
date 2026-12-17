@@ -109,5 +109,44 @@ if (r.bpm !== 100) fails.push(`關閉跟隨仍改速度：${r.bpm}`);
   if (roots.length) fails.push('換成 C/E 後還彈了 C2（MIDI 36）' + roots.length + ' 次');
   if (!played.some(p => p.m === 40)) fails.push('換成 C/E 後沒有彈 E2（MIDI 40）');
 })();
-console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停＋轉位低音測試: PASS');
+// 使用者要求：伴奏用 AstroLab 本身的音色（MIDI 輸出）。要確認：
+// - 送出的音跟瀏覽器合成時同一組音高，時間 = 排程時間 + 瀏覽器輸出延遲（才會跟瀏覽器的鼓對齊）
+// - 換和弦時還沒送出的舊和弦音被取消；被取消的音不留下 note-off（否則會切掉下一個同音高的音）
+// - 停止時每個送出的 note-on 都有 note-off（鍵盤不會卡音）
+// - AstroLab 會把收到的音原樣傳回電腦：isEcho 要認出來，但使用者自己彈的音不能被濾掉
+(function () {
+  let T = 0; const realPerf = global.performance;
+  Object.defineProperty(global, 'performance', { value: { now: () => T * 1000 }, configurable: true });
+  const sent = [], port = { send: (b, at) => sent.push({ st: b[0] >> 4, note: b[1], vel: b[2], at: at / 1000, sentAt: T }) };
+  let cur = { root: 0, q: 'maj', bass: -1 };
+  const a = new LiveAccomp(() => cur), ctx = { currentTime: 0, outputLatency: 0.03 };
+  a.ctx = ctx; ['_kick', '_snare', '_hat'].forEach(k => { a[k] = () => {}; });
+  a.setMidiOut(port); a.setBpm(120); a.running = true; a.step = 0; a.nextTime = 0;
+  const run = (t0, t1) => { for (let t = t0; t < t1; t += 0.025) { T = ctx.currentTime = t; a.lastActivity = t; a._schedule(); } };
+  run(0, 1.0);
+  const ons = sent.filter(x => x.st === 9);
+  if (!ons.length) fails.push('MIDI 輸出：沒有送出任何 note-on');
+  if (ons.some(x => ![36, 43, 48].includes(x.note))) fails.push('MIDI 輸出：C 和弦送出了 C/G 以外的音 ' + ons.map(x => x.note).join(','));
+  if (ons.some(x => x.at - x.sentAt > 0.04 + 0.03 + 0.026)) fails.push('MIDI 輸出：有音提早超過 40 ms 送出，換和弦時取消不了');
+  if (Math.abs(ons[0].at - 0.03) > 0.002) fails.push(`MIDI 輸出：第 1 拍應在 0.03 s（排程 0 + 輸出延遲），得到 ${ons[0].at.toFixed(3)}`);
+  cur = { root: 0, q: 'maj', bass: 4 }; T = ctx.currentTime = 1.0; a.onChordChange();
+  const n0 = sent.length; run(1.0, 2.0);
+  if (sent.slice(n0).some(x => x.st === 9 && x.note === 36)) fails.push('MIDI 輸出：換成 C/E 後還送出 C2');
+  // 每個 note-on 之後、下一個同音高 note-on 之前要有它的 note-off；不能有多出來的 note-off 落在別的音中間
+  const byNote = {};
+  sent.slice().sort((x, y) => x.at - y.at || (x.st === 8 ? -1 : 1)).forEach(x => (byNote[x.note] = byNote[x.note] || []).push(x));
+  Object.entries(byNote).forEach(([n, list]) => { let on = false;
+    list.forEach(x => { if (x.st === 9) { if (on) fails.push(`MIDI 輸出：音 ${n} 在 ${x.at.toFixed(2)} s 還沒放開就又按下`); on = true; }
+      else { if (!on) fails.push(`MIDI 輸出：音 ${n} 在 ${x.at.toFixed(2)} s 多了一個 note-off`); on = false; } }); });
+  T = ctx.currentTime = 2.0; a.stop();
+  const onCnt = sent.filter(x => x.st === 9).length, offCnt = sent.filter(x => x.st === 8).length;
+  if (onCnt !== offCnt) fails.push(`MIDI 輸出：停止後 note-on ${onCnt} 個、note-off ${offCnt} 個，鍵盤會卡音`);
+  const last = sent.filter(x => x.st === 9).pop(); T = last.at + 0.005;
+  if (!a.isEcho([0x90, last.note, last.vel])) fails.push('isEcho：鍵盤傳回的伴奏音沒被認出來');
+  if (a.isEcho([0x90, last.note, last.vel === 64 ? 65 : 64])) fails.push('isEcho：使用者同音高、不同力度的音被誤濾');
+  if (a.isEcho([0x90, 72, last.vel])) fails.push('isEcho：使用者彈的別的音被誤濾');
+  T = last.at + 1; if (a.isEcho([0x90, last.note, last.vel])) fails.push('isEcho：1 秒後的同音被誤濾');
+  Object.defineProperty(global, 'performance', { value: realPerf, configurable: true });
+})();
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停＋轉位低音＋MIDI 輸出測試: PASS');
 process.exit(fails.length ? 1 : 0);

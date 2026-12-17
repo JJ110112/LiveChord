@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 22;
+  var BUILD = 24;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -217,12 +217,26 @@ function showDetecting(silent) {
   function saveMidiCfg() {
     try {
       localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
-        style: $('selAccStyle').value, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+        style: $('selAccStyle').value, out: $('selAccOut').options.length > 1 ? $('selAccOut').value : (midiCfg().out || ''), dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
     } catch (e) {}
   }
   function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
 
+  /* bass 音色：MIDI 輸出埠清單（插拔時更新）；選擇記在 localStorage，埠不在時退回瀏覽器合成 */
+  function fillOutputs() {
+    var sel = $('selAccOut'), want = sel.options.length > 1 ? sel.value : (midiCfg().out || '');
+    while (sel.options.length > 1) sel.remove(1);
+    midi.outputs.forEach(function (p) { var o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); });
+    sel.value = midi.outputs.has(want) ? want : '';
+    applyOut();
+  }
+  function applyOut() {
+    if (!accomp || !midi) return;
+    var id = $('selAccOut').value;
+    accomp.setMidiOut(id ? midi.outputs.get(id) : null);
+  }
   function fillInputs() {
+    fillOutputs();
     var sel = $('selMidiIn'), want = sel.value || midiCfg().input, ids = [];
     sel.innerHTML = '';
     midi.inputs.forEach(function (inp) {
@@ -231,6 +245,9 @@ function showDetecting(silent) {
     sel.disabled = !ids.length;
     if (!ids.length) { setStatus('找不到 MIDI 輸入裝置。請確認鍵盤已接上 USB 並開機。', true); pickInput(null); return; }
     sel.value = ids.indexOf(want) >= 0 ? want : ids[0];
+    /* 埠狀態改變（包括第一次送 MIDI 輸出時打開輸出埠）也會呼叫這裡：輸入沒換就不重接，
+       否則按著的鍵被清空、伴奏 bass 一開始送出就把使用者正按著的和弦洗掉 */
+    if (midiIn && midiIn.id === sel.value) return;
     pickInput(sel.value);
   }
   function pickInput(id) {
@@ -268,6 +285,7 @@ function showDetecting(silent) {
   }
 
   function onMidi(d) {
+    if (accomp && accomp.isEcho(d)) return;   /* 鍵盤傳回來的伴奏 bass，不是使用者彈的 */
     var cmd = d[0] & 0xf0, n = d[1], v = d[2], t = performance.now() / 1000;
     if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); resumePending = true; if (accomp) { accomp.touch(); accomp.noteVelocity(v); accomp.onUserOnset(); } }
     else if (cmd === 0x80 || cmd === 0x90) mem.noteOff(n, t);
@@ -326,9 +344,10 @@ function showDetecting(silent) {
       accomp.setStyle($('selAccStyle').value); accomp.setBpm($('inBpm').value); accomp.setVolume($('inAccVol').value / 100);
       accomp.setDynamics($('selDyn').value); accomp.setFollow($('chkFollow').checked);
       mem.tau = Math.max(0.3, 60 / accomp.bpm * 0.8);   /* 放開的音約撐 1 拍：分解和弦湊得起來，又不拖到下一個和弦 */
+      applyOut();
       saveMidiCfg();
     };
-    ['selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
+    ['selAccOut', 'selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
     $('inAccVol').addEventListener('input', sync);
     $('selSplit').addEventListener('change', evalNotes);
     $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });

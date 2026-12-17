@@ -28,7 +28,52 @@
     this.dynRange = 0.6; this.vel = 0.6;   /* 力度動態：範圍（0 = 關）、平滑後的彈奏力度 0-1 */
     this.follow = true; this.beatTimes = []; this.lastOnset = -1; this.onTempo = null;
     this.lastActivity = 0; this.paused = false; this.onPause = null;
+    this.midiOut = null; this.sentLog = [];
   }
+
+  /* MIDI 輸出（用鍵盤本身的音色彈 bass，例如 AstroLab）：port = Web MIDI 的 MIDIOutput，null = 瀏覽器合成。
+     鼓維持瀏覽器合成（鍵盤的音色不一定有鼓組）。
+     - 送出時間 = 排程時間 + 瀏覽器輸出延遲：跟瀏覽器的鼓同時被聽到
+     - note-on / note-off 都等到開始前 40 ms 內才送（帶時間戳），換和弦時還沒送出的音可以直接取消；
+       note-off 不提早送，否則被取消的音留下的 note-off 會切掉下一個同音高的音
+     - 力度 = 伴奏音量 × 力度動態
+     - AstroLab 會把收到的音（不論頻道）原樣從 USB 傳回電腦；isEcho() 讓介面濾掉，否則 bass 會被當成使用者彈的音 */
+  var MIDI_SEND_AHEAD = 0.04, MIDI_CH = 0;
+  LiveAccomp.prototype.setMidiOut = function (port) {
+    if ((port || null) === this.midiOut) return;   /* 埠狀態事件會重複呼叫：同一個埠不要取消排好的音 */
+    var self = this, now = this.ctx ? this.ctx.currentTime : 0;
+    this.voices.forEach(function (v) { if (v.midi) self._kill(v, now); });
+    this.voices = this.voices.filter(function (v) { return !v.midi; });
+    this.midiOut = port || null;
+  };
+  LiveAccomp.prototype._perfAt = function (t) {
+    var lat = this.ctx.outputLatency || this.ctx.baseLatency || 0;
+    return performance.now() + (t + lat - this.ctx.currentTime) * 1000;
+  };
+  LiveAccomp.prototype._midiSend = function (bytes, at) {
+    try { this.midiOut.send(bytes, at); } catch (e) { return; }
+    var now = performance.now();
+    this.sentLog = this.sentLog.filter(function (x) { return x.at > now - 2000; });
+    this.sentLog.push({ on: bytes[0] >> 4 === 9 && bytes[2] > 0, note: bytes[1], vel: bytes[2], at: Math.max(at, now) });
+  };
+  /** 介面收到 MIDI 輸入時先問：是不是我們剛送出、被鍵盤回傳的音（同音高、同力度、時間差 < 150 ms） */
+  LiveAccomp.prototype.isEcho = function (d) {
+    if (!this.sentLog.length) return false;
+    var cmd = d[0] >> 4, on = cmd === 9 && d[2] > 0, now = performance.now();
+    if (cmd !== 8 && cmd !== 9) return false;
+    return this.sentLog.some(function (x) { return x.on === on && x.note === d[1] && (!on || x.vel === d[2]) && Math.abs(now - x.at) < 150; });
+  };
+  LiveAccomp.prototype._flushMidi = function () {
+    if (!this.midiOut) return;
+    var self = this, horizon = this.ctx.currentTime + MIDI_SEND_AHEAD;
+    this.voices.forEach(function (v) {
+      if (!v.midi) return;
+      if (!v.sent && v.t <= horizon) { v.sent = true; self._midiSend([0x90 | MIDI_CH, v.note, v.vel], self._perfAt(v.t)); }
+      if (v.sent && !v.offSent && v.t + v.dur <= horizon) { v.offSent = true; self._midiSend([0x80 | MIDI_CH, v.note, 0], self._perfAt(v.t + v.dur)); }
+    });
+    var now = this.ctx.currentTime;
+    this.voices = this.voices.filter(function (v) { return !v.midi || !v.offSent || v.t + v.dur + 0.3 > now; });
+  };
 
   /* 自動暫停（類似編曲琴的 Sync Stop）：放開所有琴鍵、一小節（4 拍）沒有新音 → 伴奏停下並回到待命，
      下一個鍵按下就從第 1 拍重新開始。按住和弦（結尾長音）算還在彈，不會停。
@@ -183,6 +228,7 @@
       this.nextTime += eighth; this.step++;
       eighth = 60 / this.bpm / 2;
     }
+    this._flushMidi();
   };
 
   function chordId(c) { return c.root + ':' + c.q + '/' + (c.bass >= 0 ? c.bass : ''); }
@@ -201,6 +247,11 @@
 
   /* 停掉一個 bass 音：已在響的快速淡出；還沒開始的直接取消（stop 早於 start = 不發聲） */
   LiveAccomp.prototype._kill = function (v, at) {
+    if (v.midi) {   /* 還沒送出 → 不送；已在響 → 現在送 note-off */
+      if (v.sent && !v.offSent) { v.offSent = true; this._midiSend([0x80 | MIDI_CH, v.note, 0], this._perfAt(Math.max(at, v.t + 0.01))); }
+      v.sent = v.offSent = true;
+      return;
+    }
     try {
       v.g.gain.cancelScheduledValues(at);
       if (v.t > at) { v.o.stop(at); return; }
@@ -210,6 +261,12 @@
   };
 
   LiveAccomp.prototype._bass = function (midi, t, dur, deg) {
+    if (this.midiOut) {
+      var vel = Math.round(Math.max(20, Math.min(127, 100 * (this.volume / 0.7) * this._dynGainValue())));
+      this.voices.push({ midi: true, note: midi, vel: vel, t: t, dur: dur, deg: deg, sent: false, offSent: false });
+      this._flushMidi();
+      return;
+    }
     var ctx = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
     var o = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
     o.type = 'sawtooth'; o.frequency.value = f;
