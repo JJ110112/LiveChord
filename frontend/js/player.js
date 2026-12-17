@@ -1892,6 +1892,11 @@
 
     let typeOccurrences = {};
     const items = [];
+    // 和弦功能著色: tonic / sub / dom / secdom / pass per card, against the
+    // key the key badge shows at that card (follows modulations).
+    const fnInfo = window.ChordFunction
+      ? ChordFunction.classify(chords, (k) => _jianpuKeyAt(chords[k].time))
+      : [];
     for (let i = 0; i < chords.length; i++) {
       const c = chords[i];
       const cache = chordCache[c.chord] || {};
@@ -2007,6 +2012,17 @@
         }
       }
       item.appendChild(nameEl);
+
+      const fn = fnInfo[i];
+      if (fn) {
+        item.classList.add("fn-" + fn.cls);
+        const fnEl = document.createElement("div");
+        fnEl.className = "rv-fn-tag";
+        const kindKey = fn.kind === "borrowed" || fn.kind === "passing" ? "player.chord_fn." + fn.kind : "";
+        fnEl.textContent = fn.roman + (kindKey ? " " + _t(kindKey) : "");
+        fnEl.title = _t("player.chord_fn.cls_" + fn.cls);
+        item.appendChild(fnEl);
+      }
 
       const strand = c && c.explain && typeof c.explain.strand === "string" ? c.explain.strand : "";
       if (strand) {
@@ -6941,6 +6957,28 @@
   _applyChordTimeVisibility();
   document.addEventListener("livechord:langchange", _applyChordTimeVisibility);
   document.addEventListener("livechord:i18nready",  _applyChordTimeVisibility);
+
+  // 和弦功能著色 toggle (Tools). Default ON; body.no-chord-fn hides the card
+  // tint + roman tag without rebuilding the ribbon.
+  let _showChordFn = localStorage.getItem("livechord_chord_fn") !== "false";
+  function _applyChordFnVisibility() {
+    document.body.classList.toggle("no-chord-fn", !_showChordFn);
+    const lab = document.getElementById("btnToggleChordFnLabel");
+    if (lab) lab.textContent = _t(_showChordFn ? "player.tools.chord_fn_on" : "player.tools.chord_fn_off");
+    const btn = document.getElementById("btnToggleChordFn");
+    if (btn) btn.setAttribute("aria-pressed", _showChordFn ? "true" : "false");
+  }
+  const btnToggleChordFn = $("#btnToggleChordFn");
+  if (btnToggleChordFn) {
+    btnToggleChordFn.addEventListener("click", () => {
+      _showChordFn = !_showChordFn;
+      try { localStorage.setItem("livechord_chord_fn", _showChordFn ? "true" : "false"); } catch (_) {}
+      _applyChordFnVisibility();
+    });
+  }
+  _applyChordFnVisibility();
+  document.addEventListener("livechord:langchange", _applyChordFnVisibility);
+  document.addEventListener("livechord:i18nready",  _applyChordFnVisibility);
 
   // Chord-card beat dots / keyboard-tab diagram toggles (Tools). Both default
   // ON; name + jianpu + bar position are the core, these are optional layers

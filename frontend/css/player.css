@@ -4834,3 +4834,70 @@ body.no-score #scoreLayer { display: none !important; }
 /* 簡化和弦模式：不顯示即興提示的轉位低音 /B */
 body.simple-chords .rv-bass-hint { display: none; }
 
+
+/* ── 和弦功能著色 (chord-function.js) ─────────────────────────────────────
+   主調和弦 = faint gold card + bottom strip by function (T gold / S green /
+   D orange); 五度圈和弦 (secondary dominant) = blue card + → toward the
+   chord it resolves to; 過渡/借用 = pink dashed card (live.html --pass).
+   Bottom strip is an inset shadow and frames are outlines so they never
+   fight the left (active / upcoming) or top (phrase start) borders. Active card keeps its own fill. */
+.rv-item .rv-fn-tag {
+  margin-top: 2px;
+  font-size: max(8px, calc(11px * var(--ribbon-scale, 1)));
+  font-weight: 700;
+  letter-spacing: 0.2px;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--text-dim);
+}
+body.no-chord-fn .rv-item .rv-fn-tag { display: none; }
+body:not(.no-chord-fn) .rv-item.fn-tonic:not(.active),
+body:not(.no-chord-fn) .rv-item.fn-sub:not(.active),
+body:not(.no-chord-fn) .rv-item.fn-dom:not(.active) { background: rgba(255,200,61,0.05); }
+body:not(.no-chord-fn) .rv-item.fn-tonic { box-shadow: inset 0 -3px 0 rgba(255,200,61,0.85); }
+body:not(.no-chord-fn) .rv-item.fn-sub   { box-shadow: inset 0 -3px 0 rgba(102,187,106,0.85); }
+body:not(.no-chord-fn) .rv-item.fn-dom   { box-shadow: inset 0 -3px 0 rgba(255,138,101,0.9); }
+body:not(.no-chord-fn) .rv-item.fn-tonic .rv-fn-tag { color: #ffc83d; }
+body:not(.no-chord-fn) .rv-item.fn-sub   .rv-fn-tag { color: #81c784; }
+body:not(.no-chord-fn) .rv-item.fn-dom   .rv-fn-tag { color: #ff8a65; }
+
+body:not(.no-chord-fn) .rv-item.fn-secdom:not(.active) { background: rgba(77,182,255,0.14); }
+body:not(.no-chord-fn) .rv-item.fn-secdom { outline: 1px solid rgba(77,182,255,0.55); outline-offset: -1px; box-shadow: inset 0 -3px 0 rgba(77,182,255,0.9); }
+body:not(.no-chord-fn) .rv-item.fn-secdom .rv-fn-tag { color: #6ec6ff; }
+body:not(.no-chord-fn) .rv-item.fn-secdom::after {
+  content: "→";
+  position: absolute;
+  right: 3px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: max(9px, calc(14px * var(--ribbon-scale, 1)));
+  font-weight: 800;
+  color: rgba(110,198,255,0.9);
+  pointer-events: none;
+}
+
+body:not(.no-chord-fn) .rv-item.fn-pass:not(.active) { background: rgba(255,111,181,0.10); }
+body:not(.no-chord-fn) .rv-item.fn-pass { outline: 1px dashed rgba(255,111,181,0.75); outline-offset: -1px; }
+body:not(.no-chord-fn) .rv-item.fn-pass .rv-fn-tag { color: #ff6fb5; }
+
+/* Light themes: deeper inks so tags read on cream. */
+html[data-theme="light"] body:not(.no-chord-fn) .rv-item.fn-tonic .rv-fn-tag,
+html[data-theme="sakura"] body:not(.no-chord-fn) .rv-item.fn-tonic .rv-fn-tag,
+html[data-theme="sunny"] body:not(.no-chord-fn) .rv-item.fn-tonic .rv-fn-tag,
+html[data-theme="sky"] body:not(.no-chord-fn) .rv-item.fn-tonic .rv-fn-tag { color: #a37400; }
+html[data-theme="light"] body:not(.no-chord-fn) .rv-item.fn-sub .rv-fn-tag,
+html[data-theme="sakura"] body:not(.no-chord-fn) .rv-item.fn-sub .rv-fn-tag,
+html[data-theme="sunny"] body:not(.no-chord-fn) .rv-item.fn-sub .rv-fn-tag,
+html[data-theme="sky"] body:not(.no-chord-fn) .rv-item.fn-sub .rv-fn-tag { color: #2e7d32; }
+html[data-theme="light"] body:not(.no-chord-fn) .rv-item.fn-dom .rv-fn-tag,
+html[data-theme="sakura"] body:not(.no-chord-fn) .rv-item.fn-dom .rv-fn-tag,
+html[data-theme="sunny"] body:not(.no-chord-fn) .rv-item.fn-dom .rv-fn-tag,
+html[data-theme="sky"] body:not(.no-chord-fn) .rv-item.fn-dom .rv-fn-tag { color: #d84315; }
+html[data-theme="light"] body:not(.no-chord-fn) .rv-item.fn-secdom .rv-fn-tag,
+html[data-theme="sakura"] body:not(.no-chord-fn) .rv-item.fn-secdom .rv-fn-tag,
+html[data-theme="sunny"] body:not(.no-chord-fn) .rv-item.fn-secdom .rv-fn-tag,
+html[data-theme="sky"] body:not(.no-chord-fn) .rv-item.fn-secdom .rv-fn-tag { color: #0d6fb8; }
+html[data-theme="light"] body:not(.no-chord-fn) .rv-item.fn-pass .rv-fn-tag,
+html[data-theme="sakura"] body:not(.no-chord-fn) .rv-item.fn-pass .rv-fn-tag,
+html[data-theme="sunny"] body:not(.no-chord-fn) .rv-item.fn-pass .rv-fn-tag,
+html[data-theme="sky"] body:not(.no-chord-fn) .rv-item.fn-pass .rv-fn-tag { color: #c2185b; }
