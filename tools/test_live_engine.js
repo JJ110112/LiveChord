@@ -224,4 +224,46 @@ allOk = run('A 小調 i-VI... (鎖定 Am=C 音階)', [[A, 'min'], [F, 'maj'], [C
   console.log(`七和弦測試:${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
   allOk = allOk && pass;
 })();
+// 使用者回報：左手彈分解和弦時和弦會跳（C-G-E-G 的 C 放開淡出後，剩下的 E G 被判成 Em、低音變 G；
+// G 的 B D → Bdim；換和弦時第一個新音和淡出的舊音湊成 Am7 / Dm）。伴奏 bass 跟著亂跳，聽起來像彈錯。
+// 照網頁的判斷節奏（每個音後 30 ms、之後每 120 ms）模擬：每種彈法、速度、斷奏／圓滑都只能出現實際的和弦，
+// 換和弦最多晚一個音；同時確認右手旋律經過音、換成被包含的和弦（Cmaj7 → Em）、區塊和弦仍正確
+(function () {
+  const fails = [];
+  function ui(events, end) {
+    const eng = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true }), mem = new Engine.NoteMemory();
+    events.sort((a, b) => a[0] - b[0]);
+    const evals = new Set(); events.forEach(e => evals.add(+(e[0] + 0.03).toFixed(3)));
+    for (let t = 0; t < end; t += 0.12) evals.add(+t.toFixed(3));
+    const all = [...events.map(e => ({ t: e[0], e })), ...[...evals].map(t => ({ t }))].sort((a, b) => a.t - b.t || (a.e ? -1 : 1));
+    const tr = []; let last = null;
+    for (const x of all) {
+      if (x.e) { x.e[1] ? mem.noteOn(x.e[2], x.t) : mem.noteOff(x.e[2], x.t); continue; }
+      const w = mem.weights(x.t), s = eng.processWeighted(w.chroma, w.bassPc, w.melody, x.t, w), n = s.chord && s.chord.name;
+      if (n !== last) { tr.push({ t: x.t, n }); last = n; }
+    }
+    return tr;
+  }
+  const fig = (ns, t0, step, gate, reps) => { const o = []; for (let r = 0; r < reps; r++) ns.forEach((m, i) => { const t = +(t0 + (r * ns.length + i) * step).toFixed(3); o.push([t, 1, m], [+(t + gate).toFixed(3), 0, m]); }); return o; };
+  const roots = { C: [48, 55, 64], Am: [45, 52, 60], F: [41, 48, 57], G: [43, 50, 59] }, prog = ['C', 'Am', 'F', 'G', 'C'];
+  const pats = { 'Alberti 1-5-3-5': c => [c[0], c[1], c[2] - 12, c[1]], '1-5-10': c => [c[0], c[1], c[2]],
+    '1-5-8-10': c => [c[0], c[1], c[0] + 12, c[2]], '1-5-8-10-8-5': c => [c[0], c[1], c[0] + 12, c[2], c[0] + 12, c[1]] };
+  for (const [pn, pf] of Object.entries(pats)) for (const step of [0.12, 0.2, 0.3, 0.45]) for (const leg of [0.9, 0.5]) {
+    let ev = [], t0 = 0; const starts = [];
+    for (const n of prog) { const ns = pf(roots[n]), reps = Math.max(1, Math.round(1.6 / (step * ns.length))); starts.push(t0); ev = ev.concat(fig(ns, t0, step, step * leg, reps)); t0 += reps * ns.length * step; }
+    const tr = ui(ev, t0 + 0.3), names = tr.map(x => x.n);
+    if (names.join(' ') !== prog.join(' ')) { fails.push(`${pn} ${step}s ${leg === 0.9 ? '圓滑' : '斷奏'}: ${names.join(' ')}`); continue; }
+    tr.forEach((x, i) => { if (x.t - starts[i] > step + 0.05) fails.push(`${pn} ${step}s: ${x.n} 晚了 ${(x.t - starts[i]).toFixed(2)} s（超過一個音）`); });
+  }
+  const names = ev => ui(ev, 4).map(x => x.n).join(' ');
+  let r = names(fig([48, 55, 52, 55], 0, 0.2, 0.18, 3).concat(fig([72, 74, 76, 77, 76, 74], 0, 0.3, 0.28, 1)));
+  if (r !== 'C') fails.push('左手 C Alberti + 右手旋律 C D E F E D 應全程 C，得到 ' + r);
+  r = names(fig([48, 55, 59, 64], 0, 0.2, 0.18, 2).concat(fig([52, 55, 59, 64], 1.6, 0.2, 0.18, 2)));
+  if (r !== 'C Cmaj7 Em') fails.push('Cmaj7 分解 → E G B E 分解（同音區）應換到 Em，得到 ' + r);
+  r = names(fig([48, 55, 52, 55], 0, 0.2, 0.18, 2).concat([[1.6, 1, 45], [1.6, 1, 48], [1.61, 1, 52], [1.62, 1, 55], [2.5, 0, 45], [2.5, 0, 48], [2.5, 0, 52], [2.5, 0, 55]]));
+  if (!/^C Am(7)?( Am7)?$/.test(r) || !r.endsWith('Am7')) fails.push('C 分解 → A C E G 一起按應換到 Am7，得到 ' + r);
+  const pass = !fails.length;
+  console.log(`分解和弦不跳動測試: ${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
+  allOk = allOk && pass;
+})();
 process.exit(allOk ? 0 : 1);

@@ -163,6 +163,7 @@
     this.rms = 0;
     this.silentFrames = 0;
     this.warm = 0;
+    this.fig = null; this.blockSeen = -1e9;
   };
 
   /** 換曲：清掉這首歌的所有狀態（保留使用者鎖定的調性）。持續無聲 ≥ silenceResetSec 時自動呼叫，也可手動呼叫。 */
@@ -285,7 +286,7 @@
       keyC[i] = Math.max(chroma[i], melody ? melody[i] * 0.5 : 0);
       if (keyC[i] > 0) any = true;
     }
-    if (!any) return this.state();
+    if (!any) { this.fig = null; return this.state(); }
     this._updateKey(keyC);
     if (n < 2) return this.state();
     this.chroma = Float32Array.from(chroma);
@@ -366,12 +367,15 @@
       var top = chordList[chordList.length - 1], below = chordList[chordList.length - 2];
       if (!top.n.melody && top.m - below.m >= 8) { top.n.melody = true; top.w *= 0.5; }
     }
-    var bassPc = -1, bassOnset = 0, onset = [];
+    var bassPc = -1, bassOnset = 0, bassMidi = -1, onset = [];
     for (i = 0; i < 12; i++) onset.push(-1e9);
-    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4 && !chordList[i].n.melody && !chordList[i].stale) { bassPc = chordList[i].m % 12; bassOnset = chordList[i].on; break; }
+    /* 選低音時不扣短音的一半：斷奏的分解和弦每個音都短，根音若被當經過音，第一個和弦會先閃成上方音的和弦 */
+    for (i = 0; i < chordList.length; i++) if (chordList[i].w * (chordList[i].n.dur < 0.12 ? 2 : 1) >= 0.4 && !chordList[i].n.melody && !chordList[i].stale) { bassMidi = chordList[i].m; bassPc = bassMidi % 12; bassOnset = chordList[i].on; break; }
     chordList.forEach(function (e) { onset[e.m % 12] = Math.max(onset[e.m % 12], e.on); });
     chordList.forEach(function (e) { var pc = e.m % 12; chroma[pc] = Math.max(chroma[pc], e.w); });
     return { chroma: chroma, melody: melody, bassPc: bassPc, held: held, onset: onset, bassOnset: bassOnset,
+      bassMidi: bassMidi, blockAt: this.blockAt,
+      notes: chordList.map(function (e) { return { m: e.m, w: e.w, on: e.on, held: e.n.off === null && !e.n.pedal, melody: !!e.n.melody }; }),
       active: list.map(function (e) { return e.m; }) };
   };
   LiveChordEngine.NoteMemory = NoteMemory;
@@ -425,15 +429,90 @@
     return cur.root;
   };
 
+  /* 分解和弦鎖：左手彈分解和弦／Alberti 時，低音放開後淡出，剩下的上方音會被判成別的和弦
+     （C-G-E-G 的 C 淡掉 → E G = Em、低音變 G；Am 的 C E → C；G 的 B D → Bdim），伴奏 bass 跟著跳。
+     所以只要正在響的音（權重 ≥ 0.3）全是目前和弦的和弦音，就只允許同根和弦（C ↔ Cmaj7 照常）。
+     以下情況解除，照常重新判斷：
+     - 這個和弦開始後彈下了和弦外的音（換和弦、加七音都會先出現新的音），而且之後又彈了一個音或已過 0.25 秒
+     - 新彈下的低音比這個和弦開始時的低音還低、且不同音名（Cmaj7 → 低音 E 的 Em）
+     - 整個和弦一起按下（區塊手勢，NoteMemory.blockAt）：同時按下的音本身就是可靠的新和弦
+     - 所有音都停了（記憶清空），或這個和弦的低音那個鍵已經 3 秒不在記憶中：停頓後重新開始，不沿用舊和弦
+       （慢速琶音的根音可能 2–3 秒才再彈一次，太短會在中途解鎖） */
+  var FIGURE_LOCK_SEC = 3;
+  LiveChordEngine.prototype._figureLockRoot = function () {
+    var cur = this.cur, tm = this.timing, fig = this.fig;
+    this.figBreak = null;
+    if (!cur || !tm || !tm.notes) return null;
+    if (tm.blockAt > this.blockSeen) { this.blockSeen = tm.blockAt; return null; }
+    if (!fig || fig.bass < 0) return null;
+    if (tm.active && tm.active.indexOf(fig.bass) >= 0) fig.seen = this.t;
+    if (this.t - fig.seen > FIGURE_LOCK_SEC) return null;
+    /* 低音（根音）每隔多久重彈一次：超過 1.5 個週期沒再彈，表示換成別的音型了（Cmaj7 → 同音區的 E G B = Em，
+       E G B 全是 Cmaj7 的和弦音，不解鎖會一直停在 Cmaj7） */
+    var i, e;
+    for (i = 0; i < tm.notes.length; i++) {
+      e = tm.notes[i];
+      if (e.m === fig.bass && e.on > fig.lastOn + 0.01) { fig.period = e.on - fig.lastOn; fig.lastOn = e.on; }
+    }
+    if (fig.period && this.t - fig.lastOn > 1.5 * fig.period + 0.1) return null;
+    if (tm.bassMidi >= 0 && tm.bassMidi < fig.bass && tm.bassOnset > fig.t && tm.bassPc !== cur.root) return null;
+    var ivs = TPL_7[cur.q] || TPL_IV[cur.q], inChord = {};
+    for (i = 0; i < ivs.length; i++) inChord[(cur.root + ivs[i]) % 12] = 1;
+    /* 和弦外的音：不算上一個和弦還在淡出的音（這個和弦開始前彈的，否則 C → Am 時淡出的 G 會把 Am 拉回 C），
+       也不算右手旋律音（旋律的經過音不是換和弦） */
+    var first = Infinity, low = Infinity;
+    for (i = 0; i < tm.notes.length; i++) {
+      e = tm.notes[i];
+      if (e.w >= 0.3 && !e.melody && !inChord[e.m % 12] && e.on >= fig.t - 0.05) { first = Math.min(first, e.on); low = Math.min(low, e.m); }
+    }
+    if (first === Infinity) return cur.root;
+    /* 只有一個新音時先等一下：換和弦的第一個音（F → G 的 G2）跟淡出中的 F A C 會湊成 Am7，
+       等第二個音（D3）或 0.25 秒再判，才不會閃過一個錯的和弦 */
+    var since = 0;
+    for (i = 0; i < tm.notes.length; i++) if (!tm.notes[i].melody && tm.notes[i].on >= first - 0.03) since++;
+    if (since < 2 && this.t - first < 0.25) return cur.root;
+    this.figBreak = first; this.breakLow = low;
+    return null;
+  };
+  /* 換和弦（分解和弦鎖因新音解除）且新的音在低音區（比這個和弦的低音高不到八度）時，
+     換和弦前彈過、已放開的音是上一個和弦：權重 × 0.3、不能當低音，跟區塊手勢的舊音一樣。
+     否則 F → G 的 G2 D3 會和淡出的 F A 湊成 Dm。和弦外的新音都在高音區時不觸發，維持原本判法 */
+  LiveChordEngine.prototype._demoteBeforeBreak = function () {
+    var tm = this.timing, first = this.figBreak, fig = this.fig;
+    this.breakBass = null;
+    if (first == null || !tm.notes || !fig) return;
+    var i, e;
+    if (!(this.breakLow < fig.bass + 12)) return;
+    var chroma = new Float32Array(12), bassPc = -1;
+    for (i = 0; i < tm.notes.length; i++) {
+      e = tm.notes[i];
+      var old = !e.held && e.on < first - 0.03, w = old ? e.w * 0.3 : e.w;
+      chroma[e.m % 12] = Math.max(chroma[e.m % 12], w);
+      if (bassPc < 0 && !old && !e.melody) { bassPc = e.m % 12; this.breakBass = e.m; }   /* 換和弦後彈下的最低音就是新低音（斷奏的短音權重低，也不能漏掉） */
+    }
+    this.chroma = chroma;
+    this.bass = new Float32Array(12); if (bassPc >= 0) this.bass[bassPc] = 1;
+  };
+  LiveChordEngine.prototype._setFigure = function () {
+    var tm = this.timing;
+    if (!tm || !tm.notes) { this.fig = null; return; }
+    var bass = this.figBreak != null && this.breakBass != null ? this.breakBass : tm.bassMidi, on = this.t;
+    tm.notes.forEach(function (e) { if (e.m === bass) on = e.on; });
+    this.fig = { bass: bass, t: this.t, seen: this.t, lastOn: on, period: 0 };
+  };
+
   LiveChordEngine.prototype._decide = function () {
     if (this.warm < this.warmFrames) return; // 剛開始/換曲後先累積幾幀 chroma，避免第一幀亂判
     var scaleRoot = this._scaleRoot(), cands = this._candidates(scaleRoot);
+    var lockRoot = this._heldLockRoot(), figRoot = this._figureLockRoot();
+    if (lockRoot === null) lockRoot = figRoot;
+    if (figRoot === null) this._demoteBeforeBreak();
     var cn = new Float32Array(12), sum = 0, i;
     for (i = 0; i < 12; i++) sum += this.chroma[i] * this.chroma[i];
     sum = Math.sqrt(sum) || 1;
     for (i = 0; i < 12; i++) cn[i] = this.chroma[i] / sum;
     var bn = normMax(Float32Array.from(this.bass));
-    var best = null, curScore = -9, lockRoot = this._heldLockRoot();
+    var best = null, curScore = -9;
     for (var ci = 0; ci < cands.length; ci++) {
       var cd = cands[ci], tpl = TEMPLATES[cd.id], dot = 0;
       if (lockRoot !== null && cd.root !== lockRoot) continue;
@@ -444,7 +523,11 @@
       if (this.cur && cd.id === this.cur.id) curScore = cd.score;
     }
     if (!this.cur) { this._switchTo(best, scaleRoot); return; }
-    if (best.id === this.cur.id) { this.pending = null; this.cur = this._fill(best, scaleRoot); return; }
+    if (best.id === this.cur.id) {
+      this.pending = null; this.cur = this._fill(best, scaleRoot);
+      if (figRoot === null) this._setFigure();   /* 沒上鎖時重新判斷仍是同一和弦（例如重新按一次）：以這次的低音為準 */
+      return;
+    }
     if (best.score > curScore + this.margin) {
       if (this.pending && this.pending.id === best.id) this.pending.n++;
       else this.pending = { id: best.id, n: 1 };
@@ -478,6 +561,7 @@
       m[nc.roman] = (m[nc.roman] || 0) + 1;
     }
     this.cur = nc; this.pending = null;
+    this._setFigure();
     this.history.push({ t: this.t, roman: nc.roman, name: nc.name });
     if (this.history.length > 24) this.history.shift();
   };
