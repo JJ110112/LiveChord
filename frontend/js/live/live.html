@@ -88,6 +88,8 @@
       <label class="fld">BPM <input id="inBpm" type="number" min="40" max="220" value="100"></label>
       <button class="btn sec" id="btnTap" title="照拍子點 4 下以上設定速度">Tap</button>
       <label class="fld">音量 <input id="inAccVol" type="range" min="0" max="100" value="70"></label>
+      <label class="fld" title="鼓的音量（中間 = 原本的大小，往右可加大）">鼓 <input id="inMixDrum" type="range" min="0" max="150" value="100"></label>
+      <label class="fld" title="bass 的音量（中間 = 原本的大小，往右可加大）">bass <input id="inMixBass" type="range" min="0" max="150" value="100"></label>
       <button class="btn" id="btnAcc" disabled>開始伴奏</button>
     </div>
     <div id="midiNotes"></div>
@@ -104,7 +106,7 @@
 </main>
 <script src="/js/live/live-engine.js?v=10"></script>
 <script src="/js/chord-function.js?v=3"></script>
-<script src="/js/live/live-accomp.js?v=9"></script>
-<script src="/js/live/live-ui.js?v=26"></script>
+<script src="/js/live/live-accomp.js?v=10"></script>
+<script src="/js/live/live-ui.js?v=27"></script>
 </body>
 </html>

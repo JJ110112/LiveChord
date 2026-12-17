@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 26;
+  var BUILD = 27;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -217,7 +217,7 @@ function showDetecting(silent) {
   function saveMidiCfg() {
     try {
       localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
-        style: $('selAccStyle').value, bassOut: bassOutPicked ? ($('selAccOut').value || 'synth') : midiCfg().bassOut, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+        style: $('selAccStyle').value, bassOut: bassOutPicked ? ($('selAccOut').value || 'synth') : midiCfg().bassOut, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value, mixDrum: +$('inMixDrum').value, mixBass: +$('inMixBass').value }));
     } catch (e) {}
   }
   function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
@@ -355,17 +355,20 @@ function showDetecting(silent) {
     $('selDyn').value = LiveAccomp.DYNAMICS[cfg.dyn] ? cfg.dyn : 'mid';
     if (cfg.bpm) $('inBpm').value = cfg.bpm;
     if (cfg.vol != null) $('inAccVol').value = cfg.vol;
+    if (cfg.mixDrum != null) $('inMixDrum').value = cfg.mixDrum;
+    if (cfg.mixBass != null) $('inMixBass').value = cfg.mixBass;
     $('chkFollow').checked = cfg.follow !== false;
     accomp = new LiveAccomp(function () { return engine && engine.cur ? { root: engine.cur.root, q: engine.cur.q, bass: engine.invBass } : null; });
     var sync = function () {
       accomp.setStyle($('selAccStyle').value); accomp.setBpm($('inBpm').value); accomp.setVolume($('inAccVol').value / 100);
+      accomp.setMix('drum', $('inMixDrum').value / 100); accomp.setMix('bass', $('inMixBass').value / 100);
       accomp.setDynamics($('selDyn').value); accomp.setFollow($('chkFollow').checked);
       mem.tau = Math.max(0.3, 60 / accomp.bpm * 0.8);   /* 放開的音約撐 1 拍：分解和弦湊得起來，又不拖到下一個和弦 */
       applyOut();
       saveMidiCfg();
     };
-    ['selAccOut', 'selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
-    $('inAccVol').addEventListener('input', sync);
+    ['selAccOut', 'selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'inMixDrum', 'inMixBass', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
+    ['inAccVol', 'inMixDrum', 'inMixBass'].forEach(function (id) { $(id).addEventListener('input', sync); });
     $('selSplit').addEventListener('change', evalNotes);
     $('selAccOut').addEventListener('change', function () { bassOutPicked = true; saveMidiCfg(); });
     $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });

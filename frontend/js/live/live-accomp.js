@@ -29,6 +29,7 @@
     this.follow = true; this.beatTimes = []; this.lastOnset = -1; this.onTempo = null;
     this.lastActivity = 0; this.paused = false; this.onPause = null;
     this.midiOut = null; this.sentLog = [];
+    this.mix = { bass: 1, drum: 1 };   /* 分軌音量（mixer）：0–1.5，1 = 原本的音量；總音量 volume 另外乘 */
   }
 
   /* MIDI 輸出（用鍵盤本身的音色彈 bass，例如 AstroLab）：port = Web MIDI 的 MIDIOutput，null = 瀏覽器合成。
@@ -151,12 +152,22 @@
     var comp = this.ctx.createDynamicsCompressor();
     this.dyn = this.ctx.createGain(); this.dyn.gain.value = this._dynGainValue();
     this.out.connect(comp); comp.connect(this.dyn); this.dyn.connect(this.ctx.destination);
+    this.bassBus = this.ctx.createGain(); this.bassBus.gain.value = this.mix.bass; this.bassBus.connect(this.out);
+    this.drumBus = this.ctx.createGain(); this.drumBus.gain.value = this.mix.drum; this.drumBus.connect(this.out);
     var n = this.ctx.sampleRate, buf = this.ctx.createBuffer(1, n, n), d = buf.getChannelData(0);
     for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     this.noise = buf;
   };
 
   LiveAccomp.prototype.setVolume = function (v) { this.volume = v; if (this.out) this.out.gain.value = v; };
+  /** 分軌音量：part = 'bass' | 'drum'，v = 0–1.5（1 = 原本的音量）。MIDI 輸出的 bass 用力度反映 */
+  LiveAccomp.prototype.setMix = function (part, v) {
+    v = Math.max(0, Math.min(1.5, +v));
+    if (isNaN(v) || !(part in this.mix)) return;
+    this.mix[part] = v;
+    var bus = part === 'bass' ? this.bassBus : this.drumBus;
+    if (bus) bus.gain.setTargetAtTime(v, this.ctx.currentTime, 0.02);
+  };
   LiveAccomp.prototype.setBpm = function (b) { this.bpm = Math.max(40, Math.min(220, +b || 100)); };
   LiveAccomp.prototype.setStyle = function (s) { if (STYLES[s]) this.style = s; };
 
@@ -265,7 +276,8 @@
 
   LiveAccomp.prototype._bass = function (midi, t, dur, deg) {
     if (this.midiOut) {
-      var vel = Math.round(Math.max(20, Math.min(127, 100 * (this.volume / 0.7) * this._dynGainValue())));
+      if (this.mix.bass <= 0) return;   /* bass 推到 0 = 不送 */
+      var vel = Math.round(Math.max(20, Math.min(127, 100 * (this.volume / 0.7) * this.mix.bass * this._dynGainValue())));
       this.voices.push({ midi: true, note: midi, vel: vel, t: t, dur: dur, deg: deg, sent: false, offSent: false });
       this._flushMidi();
       return;
@@ -278,7 +290,7 @@
     g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.42, t + 0.008);
     g.gain.setTargetAtTime(0.28, t + 0.01, 0.2);
     g.gain.setTargetAtTime(0, t + dur, 0.03);
-    o.connect(lp); lp.connect(g); g.connect(this.out);
+    o.connect(lp); lp.connect(g); g.connect(this.bassBus);
     o.start(t); o.stop(t + dur + 0.25);
     var now = ctx.currentTime;
     this.voices = this.voices.filter(function (v) { return v.t + v.dur + 0.3 > now; });
@@ -289,14 +301,14 @@
     var ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
     o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
     g.gain.setValueAtTime(0.9 * gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
-    o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.32);
+    o.connect(g); g.connect(this.drumBus); o.start(t); o.stop(t + 0.32);
   };
 
   LiveAccomp.prototype._noiseHit = function (t, type, freq, gain, decay) {
     var ctx = this.ctx, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
     s.buffer = this.noise; f.type = type; f.frequency.value = freq;
     g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + decay);
-    s.connect(f); f.connect(g); g.connect(this.out);
+    s.connect(f); f.connect(g); g.connect(this.drumBus);
     s.start(t, Math.random() * 0.5); s.stop(t + decay + 0.02);
   };
 
@@ -305,7 +317,7 @@
     var o = this.ctx.createOscillator(), g = this.ctx.createGain();
     o.type = 'triangle'; o.frequency.value = 190;
     g.gain.setValueAtTime(0.3 * gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-    o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.1);
+    o.connect(g); g.connect(this.drumBus); o.start(t); o.stop(t + 0.1);
   };
 
   LiveAccomp.prototype._hat = function (t, gain) { this._noiseHit(t, 'highpass', 7000, 0.16 * gain, 0.045); };

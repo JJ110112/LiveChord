@@ -148,5 +148,27 @@ if (r.bpm !== 100) fails.push(`關閉跟隨仍改速度：${r.bpm}`);
   T = last.at + 1; if (a.isEcho([0x90, last.note, last.vel])) fails.push('isEcho：1 秒後的同音被誤濾');
   Object.defineProperty(global, 'performance', { value: realPerf, configurable: true });
 })();
-console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停＋轉位低音＋MIDI 輸出測試: PASS');
+// 使用者要求：鼓和 bass 音量可以分開調（mixer）。MIDI 輸出的 bass 用力度反映 bass 音量，推到 0 就不送；
+// 超出範圍的值要夾住，不能把音量設成負的或爆音
+(function () {
+  let T = 0; const realPerf = global.performance;
+  Object.defineProperty(global, 'performance', { value: { now: () => T * 1000 }, configurable: true });
+  const run = mixBass => {
+    const sent = [], a = new LiveAccomp(() => ({ root: 0, q: 'maj', bass: -1 })), ctx = { currentTime: 0, outputLatency: 0 };
+    a.ctx = ctx; ['_kick', '_snare', '_hat'].forEach(k => { a[k] = () => {}; });
+    a.setMidiOut({ send: b => { if (b[0] >> 4 === 9) sent.push(b[2]); } }); a.setMix('bass', mixBass);
+    a.setBpm(120); a.running = true; a.step = 0; a.nextTime = 0;
+    for (let t = 0; t < 1; t += 0.025) { T = ctx.currentTime = t; a.lastActivity = t; a._schedule(); }
+    return sent;
+  };
+  const full = run(1), half = run(0.5), none = run(0);
+  if (!full.length || !half.length) fails.push('mixer：bass 音量 > 0 時應送出 bass');
+  else if (!(half[0] < full[0] * 0.6 && half[0] > full[0] * 0.4)) fails.push(`mixer：bass 音量一半時力度應約一半，得到 ${half[0]} / ${full[0]}`);
+  if (none.length) fails.push('mixer：bass 推到 0 仍送出 ' + none.length + ' 個音');
+  const a = new LiveAccomp(() => null);
+  a.setMix('drum', -1); a.setMix('bass', 9); a.setMix('piano', 0.3);
+  if (a.mix.drum !== 0 || a.mix.bass !== 1.5 || 'piano' in a.mix) fails.push('mixer：範圍外的值沒有夾在 0–1.5 ' + JSON.stringify(a.mix));
+  Object.defineProperty(global, 'performance', { value: realPerf, configurable: true });
+})();
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停＋轉位低音＋MIDI 輸出＋mixer 測試: PASS');
 process.exit(fails.length ? 1 : 0);
