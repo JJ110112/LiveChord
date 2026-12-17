@@ -20,13 +20,14 @@ JS = Path(__file__).resolve().parents[2] / "frontend" / "js" / "chord-function.j
 NODE = shutil.which("node")
 
 
-def classify(chords, key="C", keys=None):
+def classify(chords, key="C", keys=None, open_end=False):
     cards = [{"chord": c} for c in chords]
     key_list = keys or [key] * len(chords)
     script = (
         f"const F = require({json.dumps(str(JS))});"
         f"const keys = {json.dumps(key_list)};"
-        f"process.stdout.write(JSON.stringify(F.classify({json.dumps(cards)}, (i) => keys[i])));"
+        f"process.stdout.write(JSON.stringify(F.classify({json.dumps(cards)}, (i) => keys[i],"
+        f" {{openEnd: {json.dumps(open_end)}}})));"
     )
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True,
                          encoding="utf-8", errors="replace", timeout=30)
@@ -115,6 +116,32 @@ class TestModulation(unittest.TestCase):
         # After a modulation to D, the D chord is home, not a foreign II.
         r = classify(["C", "G", "D", "A7", "D"], keys=["C", "C", "D", "D", "D"])
         self.assertEqual([x["cls"] for x in r], ["tonic", "dom", "tonic", "dom", "tonic"])
+
+
+@unittest.skipUnless(NODE, "node not installed")
+class TestLiveOpenEnd(unittest.TestCase):
+    """The live HUD names the chord while it sounds, before its successor
+    exists. A chord that can only make sense as a pull towards a key chord
+    should already read as 五度圈, flagged tentative; once the next chord
+    is known, the history is judged on what actually happened."""
+
+    def test_sounding_dominant_is_a_likely_secondary(self):
+        r = classify(["C", "A"], open_end=True)
+        self.assertEqual((r[1]["cls"], r[1]["roman"], r[1]["tentative"]), ("secdom", "V/ii", True))
+
+    def test_borrowed_chord_is_not_guessed_as_dominant(self):
+        # Bb in C would resolve to Eb — not a key chord, so it stays borrowed.
+        r = classify(["C", "Bb"], open_end=True)
+        self.assertEqual((r[1]["cls"], r[1]["kind"]), ("pass", "borrowed"))
+
+    def test_history_without_resolution_is_not_secondary(self):
+        r = classify(["C", "A", "F"], open_end=True)
+        self.assertEqual(r[1]["cls"], "pass")
+
+    def test_live_engine_spelling(self):
+        # live-engine.js names chords with ♭ / ♯ glyphs.
+        r = classify(["E♭", "A♭", "B♭"], key="Eb")
+        self.assertEqual([x["cls"] for x in r], ["tonic", "sub", "dom"])
 
 
 if __name__ == "__main__":

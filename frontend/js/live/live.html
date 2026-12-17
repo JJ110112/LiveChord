@@ -32,6 +32,12 @@
   .hud-main { display:flex; align-items:baseline; gap:10px; margin:4px 2px 0; }
   .chord-name { font-size:60px; font-weight:800; line-height:1.1; color:var(--acc); transition:opacity .2s; cursor:pointer; }
   .chord-name.pass { color:var(--pass); font-size:34px; font-weight:700; }
+  .chord-name.fn-sub { color:#81c784; }
+  .chord-name.fn-dom { color:#ff8a65; }
+  .chord-name.fn-secdom { color:#6ec6ff; font-size:46px; }
+  .chord-name.fn-pass { color:var(--pass); font-size:34px; font-weight:700; }
+  .hud.mini .chord-name.fn-secdom { font-size:30px; }
+  .hud.mini .chord-name.fn-pass { font-size:24px; }
   .chord-name.dim { opacity:.35; }
   .chord-sub { font-size:13px; color:var(--dim); display:flex; flex-direction:column; gap:2px; }
   .chord-sub b { color:var(--fg); font-weight:600; }
@@ -52,7 +58,7 @@
 <main id="page">
   <h1>LiveChord 即時和弦 <small style="color:var(--dim);font-weight:400">原型 Phase 1</small></h1>
   <p class="sub">擷取這個瀏覽器分頁（例如 YouTube / YouTube Music）正在播放的聲音，即時顯示目前和弦、級數、根音，以及下一個可能的和弦（箭頭）。
-  黃色＝順階主要和弦，粉紅＝過渡/借用和弦。</p>
+  主調和弦依功能著色：<span style="color:#ffc83d">金＝主</span>、<span style="color:#81c784">綠＝下屬</span>、<span style="color:#ff8a65">橘＝屬</span>；<span style="color:#6ec6ff">藍＝五度圈（次屬，往下五度解決）</span>；<span style="color:var(--pass)">粉紅＝過渡/借用</span>。</p>
   <div class="row">
     <button class="btn" id="btnStart">① 開始擷取音訊</button>
     
@@ -68,6 +74,7 @@
   </ol>
 </main>
 <script src="/js/live/live-engine.js?v=3"></script>
-<script src="/js/live/live-ui.js?v=9"></script>
+<script src="/js/chord-function.js?v=3"></script>
+<script src="/js/live/live-ui.js?v=11"></script>
 </body>
 </html>

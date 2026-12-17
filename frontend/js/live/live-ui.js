@@ -1,12 +1,23 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 9;
+  var BUILD = 11;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
   var DIA = ['I', 'ii', 'iii', 'IV', 'V', 'vi', 'vii°'];
   var engine = null, ac = null, stream = null, node = null, hud = null, refs = {}, lastState = null;
+
+  /* 和弦功能著色（與 player 和弦卡同一套 chord-function.js）：
+     主調 T 金 / S 綠 / D 橘、五度圈（次屬）藍、過渡/借用 粉紅 */
+  var FN_COLOR = { tonic: '#ffc83d', sub: '#81c784', dom: '#ff8a65', secdom: '#6ec6ff', pass: '#ff6fb5' };
+  var FN_LABEL = { tonic: '主調・主', sub: '主調・下屬', dom: '主調・屬', secdom: '五度圈', pass: '過渡/借用' };
+  var KIND_LABEL = { borrowed: '借用', passing: '經過', chromatic: '過渡' };
+  function keyStr(k) { return LiveChordEngine.noteName(k.tonic, k.flats) + (k.mode === 'minor' ? 'm' : ''); }
+  function fnOf(names, key, openEnd) {
+    if (!window.ChordFunction || !names.length) return [];
+    return ChordFunction.classify(names.map(function (n) { return { chord: n }; }), function () { return key; }, { openEnd: openEnd });
+  }
 
   function setStatus(msg, err) { var s = $('status'); s.textContent = msg || ''; s.className = err ? 'err' : ''; }
 
@@ -83,6 +94,7 @@ function showDetecting(silent) {
     var p = POS[key], r = rad(key), main = key !== 'X', home = key === 'I';
     var fill = '#262b36', stroke = '#4a5266', tc = '#e3e8f2', sw = (key === 'I' || key === 'IV' || key === 'V') ? 2.5 : 1.5, dash = '';
     if (cls === 'cur') { fill = '#ffc83d'; stroke = '#fff0b8'; tc = '#1a1a1a'; sw = 4; }
+    else if (cls && cls.indexOf('curfn-') === 0) { fill = FN_COLOR[cls.slice(6)]; stroke = '#ffffff'; tc = '#1a1a1a'; sw = 2.5; }
     else if (cls === 'curpass') { fill = '#ff6fb5'; stroke = '#ffb3d9'; tc = '#1a1a1a'; sw = 2; dash = ' stroke-dasharray="3 2"'; }
     else if (cls === 'next') { stroke = '#ffc83d'; sw = 3.5; }
     else if (cls === 'nextpass') { stroke = '#ff6fb5'; sw = 2; dash = ' stroke-dasharray="3 2"'; }
@@ -108,13 +120,23 @@ function showDetecting(silent) {
     }
     if (!cur) { nameEl.textContent = '—'; nameEl.className = 'chord-name dim'; refs.chordRoman.textContent = st.silent ? '（無聲）' : '分析中…'; refs.bassName.textContent = ''; }
     else {
+      var fnHist = fnOf(st.history.map(function (h) { return h.name; }), keyStr(st.key), true);
+      var fn = fnHist[fnHist.length - 1] || fnOf([cur.name], keyStr(st.key), true)[0];
       nameEl.textContent = cur.name;
-      nameEl.className = 'chord-name' + (cur.diatonic ? '' : ' pass') + (st.silent ? ' dim' : '');
-      refs.chordRoman.innerHTML = '級數 <b>' + cur.roman + '</b>' + (cur.diatonic ? '' : '　<b style="color:#ff6fb5">過渡/借用</b>');
+      nameEl.className = 'chord-name' + (fn ? ' fn-' + fn.cls : (cur.diatonic ? '' : ' pass')) + (st.silent ? ' dim' : '');
+      if (fn) {
+        var lab = fn.kind ? KIND_LABEL[fn.kind] : FN_LABEL[fn.cls];
+        var hint = fn.tentative ? '（→ ' + LiveChordEngine.noteName(fn.target, st.key.flats) + '？）' : '';
+        refs.chordRoman.innerHTML = '級數 <b>' + fn.roman + '</b>　<b style="color:' + FN_COLOR[fn.cls] + '">' + lab + '</b>' + hint;
+      } else {
+        refs.chordRoman.innerHTML = '級數 <b>' + cur.roman + '</b>' + (cur.diatonic ? '' : '　<b style="color:#ff6fb5">過渡/借用</b>');
+      }
       refs.bassName.innerHTML = '根音 <b>' + cur.rootName + '</b>　調 <b>' + st.key.name + '</b>' + (st.key.auto ? '（自動 ' + Math.round(st.key.conf * 100) + '%）' : '（鎖定）');
     }
     refs.nextLine.innerHTML = st.next.length ? '→ ' + st.next.map(function (n) {
-      return '<span class="c' + (n.diatonic ? '' : ' pass') + '">' + n.name + '</span> ' + Math.round(n.p * 100) + '%';
+      var nf = cur ? fnOf([cur.name, n.name], keyStr(st.key), true)[1] : null;
+      var style = nf ? ' style="color:' + FN_COLOR[nf.cls] + '"' : '';
+      return '<span class="c' + (n.diatonic ? '' : ' pass') + '"' + style + '>' + n.name + '</span> ' + Math.round(n.p * 100) + '%';
     }).join('　') : '';
     if (!hud.classList.contains('mini')) {
       if (refs.chkAuto.checked) { /* 自動模式：下拉同步顯示偵測到的調 */
@@ -123,7 +145,8 @@ function showDetecting(silent) {
       var svg = '', fromKey = null, nextKeys = {}, curKey = null, xLabel = '', xRoman = '', xCls = 'ghost';
       if (cur) { curKey = cur.diatonic ? cur.roman : 'X'; }
       st.next.forEach(function (n) { nextKeys[n.diatonic ? n.roman : 'X'] = n; });
-      if (cur && !cur.diatonic) { xLabel = cur.name; xRoman = cur.roman; xCls = 'curpass'; }
+      var curFn = cur ? fnOf(st.history.map(function (h) { return h.name; }), keyStr(st.key), true).pop() : null;
+      if (cur && !cur.diatonic) { xLabel = cur.name; xRoman = curFn ? curFn.roman : cur.roman; xCls = curFn && curFn.cls !== 'pass' ? 'curfn-' + curFn.cls : 'curpass'; }  /* 小調的 V（和聲小調）引擎算非順階，仍依功能上色 */
       else if (nextKeys.X) { xLabel = nextKeys.X.name; xRoman = nextKeys.X.roman; xCls = 'nextpass'; }
       st.next.forEach(function (n) { if (curKey) svg += arrow(curKey, n.diatonic ? n.roman : 'X', n.p); });
       DIA.forEach(function (r) {
@@ -133,7 +156,11 @@ function showDetecting(silent) {
       });
       svg += node_('X', xLabel || '·', xRoman || '過渡', xLabel ? xCls : 'ghost');
       refs.wheel.innerHTML = svg;
-      refs.histLine.textContent = st.history.slice(-8).map(function (h) { return h.name; }).join(' → ');
+      var hn = st.history.map(function (h) { return h.name; }), hf = fnOf(hn, keyStr(st.key), true), h0 = Math.max(0, hn.length - 8);
+      refs.histLine.innerHTML = hn.slice(h0).map(function (n, i) {
+        var f = hf[h0 + i];
+        return f ? '<span style="color:' + FN_COLOR[f.cls] + '">' + n + '</span>' : n;
+      }).join(' → ');
     }
   }
 

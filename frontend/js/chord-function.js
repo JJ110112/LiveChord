@@ -64,6 +64,11 @@
     major: { 0: ["maj"], 2: ["min"], 4: ["min"], 5: ["maj"], 7: ["maj", "dom"], 9: ["min"], 11: ["dim", "hdim"] },
     minor: { 0: ["min"], 2: ["dim", "hdim"], 3: ["maj"], 5: ["min"], 7: ["min", "maj", "dom"], 8: ["maj"], 10: ["maj", "dom"], 11: ["dim", "dim7"] },
   };
+  // The triad a degree normally carries (target of a pending V/x).
+  const DIATONIC_PRIMARY = {
+    major: { 0: "maj", 2: "min", 4: "min", 5: "maj", 7: "maj", 9: "min", 11: "dim" },
+    minor: { 0: "min", 2: "dim", 3: "maj", 5: "min", 7: "maj", 8: "maj", 10: "maj", 11: "dim" },
+  };
   const FUNCTION = {
     major: { 0: "tonic", 4: "tonic", 9: "tonic", 2: "sub", 5: "sub", 7: "dom", 11: "dom" },
     minor: { 0: "tonic", 3: "tonic", 2: "sub", 5: "sub", 8: "sub", 7: "dom", 10: "dom", 11: "dom" },
@@ -104,11 +109,15 @@
    * Classify a chord list.
    * @param {Array<{chord: string}>} chords  chord cards in time order
    * @param {(i: number) => string} keyAt    key in force at card i ("C", "Am")
-   * @returns {Array<{cls: string, roman: string, kind?: string} | null>}
+   * @param {{openEnd?: boolean}} [opts]  openEnd: the last chord is still
+   *   sounding and its successor unknown (live HUD). A dominant chord whose
+   *   fifth-below lands on a chord of the key is then shown as a likely
+   *   secondary dominant (tentative: true, target = that key chord).
+   * @returns {Array<{cls: string, roman: string, kind?: string, tentative?: boolean, target?: string} | null>}
    *   cls ∈ tonic / sub / dom / secdom / pass; kind (pass only) ∈ borrowed /
    *   passing / chromatic; null for no-chord / unparseable cards.
    */
-  function classify(chords, keyAt) {
+  function classify(chords, keyAt, opts) {
     const list = chords || [];
     const parsed = list.map((c) => (c && c.chord && c.chord !== "N" && c.chord !== "N.C." ? parseChord(c.chord) : null));
     // Next card on a different root: a held chord split over several cards,
@@ -153,6 +162,18 @@
       const target = out[j].cls === "secdom" ? roman(t.deg, t.p.q, t.mode) : out[j].roman;
       const targetName = target.replace(/7$/, "");
       out[i] = { cls: "secdom", roman: (fifth ? "V" : "subV") + (p.q === "dom" ? "7" : "") + "/" + targetName };
+    }
+    // Open end (live): the sounding chord may still resolve a fifth down.
+    const last = list.length - 1;
+    if (opts && opts.openEnd && last >= 0 && parsed[last] && !out[last]) {
+      const { p, mode, deg } = base(last);
+      const tDeg = (deg + 5) % 12;
+      const tQ = DIATONIC_PRIMARY[mode][tDeg];
+      if (DOMINANT_LIKE[p.q] && tQ && tQ !== "dim") {
+        const target = roman(tDeg, tQ, mode);
+        out[last] = { cls: "secdom", tentative: true, target: (p.root + 5) % 12,
+          roman: "V" + (p.q === "dom" ? "7" : "") + "/" + target };
+      }
     }
     // Pass 3: everything else outside the key.
     for (let i = 0; i < list.length; i++) {
