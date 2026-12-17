@@ -38,9 +38,13 @@ def _read_finalized_melody_cache(cache_file: Path, *, path: str = "",
     import json
     from ai.melody_schema import atomic_write_json
 
+    from chord_cache import is_demo_hash
+
     data = json.loads(cache_file.read_text(encoding="utf-8"))
     finalized = _finalize_melody_response(data, path=path, song_hash=song_hash)
-    if finalized != data:
+    # Demo melodies are git-tracked: serve the finalized form, never write it
+    # back (a rewritten tracked file blocks deploy_nuc.ps1 on the NUC).
+    if finalized != data and not is_demo_hash(song_hash or cache_file.stem):
         try:
             atomic_write_json(cache_file, finalized)
         except Exception:

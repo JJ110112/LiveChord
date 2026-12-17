@@ -179,8 +179,10 @@ def _process_one(hash: str):
             tempo_curve=context["tempo_curve"],
             time_signature=context["time_signature"],
         )
-        MELODY_DIR.mkdir(parents=True, exist_ok=True)
-        atomic_write_json(MELODY_DIR / f"{hash}.json", result)
+        from chord_cache import is_demo_hash
+        if not is_demo_hash(hash):  # demo melodies are git-tracked
+            MELODY_DIR.mkdir(parents=True, exist_ok=True)
+            atomic_write_json(MELODY_DIR / f"{hash}.json", result)
 
         with _lock:
             rec.status = DONE

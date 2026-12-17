@@ -85,6 +85,16 @@ def chord_file_for(hash_str: str, root: Path | None = None) -> Path:
     return sharded
 
 
+def is_demo_hash(hash_str: str) -> bool:
+    """True for the shipped demo songs (git-tracked under ``data/demo/``).
+
+    Their chord and melody JSONs are committed to the repo, so the server
+    must not rewrite them in place: a modified tracked file on the NUC makes
+    ``deploy_nuc.ps1`` refuse to pull.
+    """
+    return (DEMO_CHORDS_DIR / f"{hash_str}.json").is_file()
+
+
 def chord_bak_for(hash_str: str, src: str, root: Path | None = None) -> Path:
     """Return the sharded ``.bak.<src>`` snapshot path for ``hash_str``.
 
