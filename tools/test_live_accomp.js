@@ -22,6 +22,7 @@ function sim({ bpm0 = 100, userBeatAt, nBeats = 24, extra = [], follow = true })
     ctx.currentTime = t;
     a._schedule();
     while (i < onsets.length && onsets[i].t <= t) {
+      a.touch();   // 介面每個 note-on 都會呼叫
       const e = a.onUserOnset(onsets[i].t);
       if (onsets[i].beat !== undefined) errs.push(e);
       i++;
@@ -61,5 +62,31 @@ if (!near(r.bpm, 100, 0.5)) fails.push(`只彈反拍：伴奏變成 ${r.bpm.toFi
 r = sim({ bpm0: 100, userBeatAt: steady(90), follow: false });
 if (r.bpm !== 100) fails.push(`關閉跟隨仍改速度：${r.bpm}`);
 
-console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨測試: PASS');
+// 自動暫停：使用者停了，伴奏不能一直跑下去；但按住結尾長音不算停；再彈要從第 1 拍重來
+(function () {
+  function mk() {
+    const ctx = { currentTime: 0, outputLatency: 0.02 }, a = new LiveAccomp(() => ({ root: 0, q: 'maj' }));
+    a.ctx = ctx; ['_bass', '_kick', '_snare', '_hat'].forEach(k => { a[k] = () => {}; });
+    global.setInterval = () => 1; global.clearInterval = () => {};
+    a.setBpm(120); a.armed = true; a.onChordChange();        // 按下第一個和弦 → 開始（_go）
+    return { a, ctx };
+  }
+  const run = (a, ctx, from, to, each) => { for (let t = from; t <= to; t += 0.01) { ctx.currentTime = t; if (each) each(t); if (a.running) a._schedule(); } };
+  // 1. 彈 2 秒後放開所有鍵：120 BPM 一小節 = 2 s，約 4 s 時要停；停之後不再排任何拍子
+  let { a, ctx } = mk(), pausedAt = null; a.onPause = () => { pausedAt = ctx.currentTime; };
+  run(a, ctx, 0, 6, t => { if (t < 2) a.touch(); });
+  if (pausedAt === null) fails.push('放開所有鍵 4 秒後伴奏仍在跑');
+  else if (pausedAt < 3.9 || pausedAt > 4.2) fails.push(`停的時間不對：${pausedAt.toFixed(2)} s（預期約 4.0 s）`);
+  const beatsAfter = a.beatTimes.filter(b => b > (pausedAt || 0) + 0.15).length;
+  if (beatsAfter) fails.push(`暫停後還排了 ${beatsAfter} 拍`);
+  if (!a.armed || !a.paused) fails.push('暫停後應回到待命（armed）');
+  // 2. 再按鍵 → 從第 1 拍重新開始
+  ctx.currentTime = 6.5; a.touch(); a.onChordChange();
+  if (!a.running || a.step > 1) fails.push('暫停後再彈沒有從第 1 拍重新開始');
+  // 3. 按住結尾長音 6 秒（介面每 120 ms touch 一次）：不能停
+  ({ a, ctx } = mk()); pausedAt = null; a.onPause = () => { pausedAt = ctx.currentTime; };
+  run(a, ctx, 0, 6, t => { if (Math.round(t * 100) % 12 === 0) a.touch(); });
+  if (pausedAt !== null) fails.push(`按住長音時伴奏在 ${pausedAt.toFixed(2)} s 停了`);
+})();
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停測試: PASS');
 process.exit(fails.length ? 1 : 0);

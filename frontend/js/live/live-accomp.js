@@ -27,7 +27,23 @@
     this.step = 0; this.nextTime = 0; this.voices = []; this.lastChordId = null;
     this.dynRange = 0.6; this.vel = 0.6;   /* 力度動態：範圍（0 = 關）、平滑後的彈奏力度 0-1 */
     this.follow = true; this.beatTimes = []; this.lastOnset = -1; this.onTempo = null;
+    this.lastActivity = 0; this.paused = false; this.onPause = null;
   }
+
+  /* 自動暫停（類似編曲琴的 Sync Stop）：放開所有琴鍵、一小節（4 拍）沒有新音 → 伴奏停下並回到待命，
+     下一個鍵按下就從第 1 拍重新開始。按住和弦（結尾長音）算還在彈，不會停。
+     介面在每個 note-on 及「還有鍵按著」時呼叫 touch()。 */
+  var PAUSE_BEATS = 4;
+  LiveAccomp.PAUSE_BEATS = PAUSE_BEATS;
+  LiveAccomp.prototype.touch = function () { if (this.ctx) this.lastActivity = this.ctx.currentTime; };
+  LiveAccomp.prototype._pause = function () {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null; this.running = false; this.armed = true; this.paused = true;
+    var self = this, now = this.ctx.currentTime;
+    this.voices.forEach(function (v) { self._kill(v, now); });
+    this.voices = []; this.lastChordId = null;
+    if (this.onPause) this.onPause();
+  };
 
   /* 速度跟隨（拍點鎖相，PLL）：使用者的音落在伴奏某一拍附近（± 20% 拍長）時，
      誤差 err = 使用者的音 − 那一拍實際響起的時間（排程時間 + 輸出延遲）。
@@ -105,15 +121,15 @@
   };
 
   LiveAccomp.prototype._go = function () {
-    this.armed = false; this.running = true; this.step = 0; this.beatTimes = [];
-    this.nextTime = this.ctx.currentTime + 0.03;
+    this.armed = false; this.running = true; this.paused = false; this.step = 0; this.beatTimes = [];
+    this.nextTime = this.ctx.currentTime + 0.03; this.lastActivity = this.ctx.currentTime;
     var self = this;
     this.timer = setInterval(function () { self._schedule(); }, 25);
     this._schedule();
   };
 
   LiveAccomp.prototype.stop = function () {
-    this.armed = false; this.running = false;
+    this.armed = false; this.running = false; this.paused = false;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     var self = this, now = this.ctx ? this.ctx.currentTime : 0;
@@ -149,6 +165,7 @@
 
   LiveAccomp.prototype._schedule = function () {
     var st = STYLES[this.style], eighth = 60 / this.bpm / 2;
+    if (this.ctx.currentTime - this.lastActivity > PAUSE_BEATS * 2 * eighth) { this._pause(); return; }
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       var s = this.step % 8, t = this.nextTime;
       if (s % 2 === 0) { this.beatTimes.push(t); if (this.beatTimes.length > 6) this.beatTimes.shift(); }

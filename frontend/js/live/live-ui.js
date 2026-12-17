@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 19;
+  var BUILD = 20;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -211,7 +211,7 @@ function showDetecting(silent) {
   }
 
   /* ---------- MIDI 鍵盤（你彈，AI 跟） ---------- */
-  var midi = null, midiIn = null, mem = new LiveChordEngine.NoteMemory(), evalTimer = null, accomp = null, taps = [];
+  var midi = null, midiIn = null, mem = new LiveChordEngine.NoteMemory(), evalTimer = null, accomp = null, taps = [], resumePending = false;
   var MIDI_KEY = 'livechord_live_midi';
   function midiCfg() { try { return JSON.parse(localStorage.getItem(MIDI_KEY) || '{}'); } catch (e) { return {}; } }
   function saveMidiCfg() {
@@ -269,7 +269,7 @@ function showDetecting(silent) {
 
   function onMidi(d) {
     var cmd = d[0] & 0xf0, n = d[1], v = d[2], t = performance.now() / 1000;
-    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); if (accomp) { accomp.noteVelocity(v); accomp.onUserOnset(); } }
+    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); resumePending = true; if (accomp) { accomp.touch(); accomp.noteVelocity(v); accomp.onUserOnset(); } }
     else if (cmd === 0x80 || cmd === 0x90) mem.noteOff(n, t);
     else if (cmd === 0xb0 && n === 64) mem.pedal(v >= 64, t);   /* 延音踏板 */
     else return;
@@ -289,10 +289,14 @@ function showDetecting(silent) {
     /* 放開的音還在衰減：每 120 ms 重算一次，直到記憶清空 */
     clearTimeout(evalTimer);
     if (w.active.length) evalTimer = setTimeout(evalNotes, 120);
-    if (accomp && (st.chord && st.chord.id) !== prev) {
+    if (!accomp) return;
+    if (w.held.length) accomp.touch();   /* 按住和弦（長音）算還在彈，不會自動暫停 */
+    var resume = accomp.paused && resumePending && st.chord;
+    resumePending = false;
+    if (resume || (st.chord && st.chord.id) !== prev) {
       var wasArmed = accomp.armed;
-      accomp.onChordChange();
-      if (wasArmed && accomp.running) setStatus('伴奏中（' + accomp.bpm + ' BPM）。');
+      accomp.onChordChange();   /* 待命／暫停中 → 從第 1 拍開始；播放中 → bass 跟新和弦 */
+      if (wasArmed && accomp.running) setStatus('伴奏中（' + Math.round(accomp.bpm) + ' BPM）。');
     }
   }
 
@@ -330,6 +334,7 @@ function showDetecting(silent) {
     sync();
     /* 跟隨中的速度即時寫回 BPM 欄（停止伴奏後下次從這個速度開始） */
     accomp.onTempo = function (b) { $('inBpm').value = Math.round(b); };
+    accomp.onPause = function () { setStatus('伴奏暫停（停止彈奏一小節）：再彈就從第 1 拍繼續。'); };
     $('btnMidi').addEventListener('click', function () { connectMidi(false); });
     $('btnTap').addEventListener('click', function () {
       var t = performance.now();
@@ -345,7 +350,7 @@ function showDetecting(silent) {
         setStatus('伴奏已停止。');
       } else {
         accomp.arm(); this.textContent = '停止伴奏';
-        setStatus(accomp.running ? '伴奏中（' + accomp.bpm + ' BPM）。' : '伴奏待命：左手彈下第一個和弦就從第 1 拍開始。');
+        setStatus(accomp.running ? '伴奏中（' + Math.round(accomp.bpm) + ' BPM）。' : '伴奏待命：左手彈下第一個和弦就從第 1 拍開始。');
       }
     });
   }
