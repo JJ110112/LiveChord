@@ -26,7 +26,37 @@
     this.running = false; this.armed = false; this.timer = null;
     this.step = 0; this.nextTime = 0; this.voices = []; this.lastChordId = null;
     this.dynRange = 0.6; this.vel = 0.6;   /* 力度動態：範圍（0 = 關）、平滑後的彈奏力度 0-1 */
+    this.follow = true; this.beatTimes = []; this.lastOnset = -1; this.onTempo = null;
   }
+
+  /* 速度跟隨（拍點鎖相，PLL）：使用者的音落在伴奏某一拍附近（± 20% 拍長）時，
+     誤差 err = 使用者的音 − 那一拍實際響起的時間（排程時間 + 輸出延遲）。
+     - 相位：下一個要排的拍子移 err × 0.5（立刻追上，單次最多 10% 拍長）
+     - 速度：拍長 += err × 0.3（收斂到使用者的速度，單次最多 ±4%）
+     增益依模擬選定（tools/test_live_accomp.js）：100 → 90 約 8 拍收斂；連續漸慢 100 → 80 時落後約 25 ms
+     （0.35 / 0.12 時落後約 60 ms，聽得出來）；人手 ±12 ms 的誤差不會讓速度漂移。
+     落在反拍、16 分音符位置的音（離拍子 ≥ 25% 拍長）不採計，旋律節奏不會把速度帶走。
+     和弦／分解和弦一次落下的多個音只算第一個（50 ms 內合併）。 */
+  var FOLLOW = { window: 0.2, phase: 0.5, period: 0.3, maxShift: 0.1, maxRate: 0.04 };
+  LiveAccomp.FOLLOW = FOLLOW;
+  LiveAccomp.prototype.setFollow = function (on) { this.follow = !!on; };
+  /** 使用者按下一個鍵；t = AudioContext 時間（省略 = 現在） */
+  LiveAccomp.prototype.onUserOnset = function (t) {
+    if (!this.running || !this.follow) return;
+    if (t == null) t = this.ctx.currentTime;
+    if (t - this.lastOnset < 0.05) return;
+    this.lastOnset = t;
+    var P = 60 / this.bpm, lat = this.ctx.outputLatency || this.ctx.baseLatency || 0, err = null;
+    this.beatTimes.forEach(function (b) { var e = t - (b + lat); if (err === null || Math.abs(e) < Math.abs(err)) err = e; });
+    if (err === null || Math.abs(err) > FOLLOW.window * P) return;
+    var shift = Math.max(-FOLLOW.maxShift * P, Math.min(FOLLOW.maxShift * P, err * FOLLOW.phase));
+    this.nextTime = Math.max(this.ctx.currentTime + 0.005, this.nextTime + shift);
+    var newP = P + err * FOLLOW.period;
+    newP = Math.max(P * (1 - FOLLOW.maxRate), Math.min(P * (1 + FOLLOW.maxRate), newP));
+    this.setBpm(60 / newP);
+    if (this.onTempo) this.onTempo(this.bpm);
+    return err;
+  };
 
   /* 力度動態控制（類似編曲琴的 Style Dynamics Control）：伴奏音量跟著你彈的力度走；
      彈得很輕時拿掉反拍腳踏鈸，讓伴奏退到後面 */
@@ -75,7 +105,7 @@
   };
 
   LiveAccomp.prototype._go = function () {
-    this.armed = false; this.running = true; this.step = 0;
+    this.armed = false; this.running = true; this.step = 0; this.beatTimes = [];
     this.nextTime = this.ctx.currentTime + 0.03;
     var self = this;
     this.timer = setInterval(function () { self._schedule(); }, 25);
@@ -121,6 +151,7 @@
     var st = STYLES[this.style], eighth = 60 / this.bpm / 2;
     while (this.nextTime < this.ctx.currentTime + 0.12) {
       var s = this.step % 8, t = this.nextTime;
+      if (s % 2 === 0) { this.beatTimes.push(t); if (this.beatTimes.length > 6) this.beatTimes.shift(); }
       if (st.swing && (s % 2)) t += eighth * st.swing;   /* 反拍往後推 = shuffle */
       var c = this.getChord(), b = st.bass[s];
       if (c && b) {
@@ -133,6 +164,7 @@
       var soft = this.dynRange > 0 && this.vel < 0.35;
       if (d.indexOf('h') >= 0 && !(soft && s % 2)) this._hat(t, g * (s % 2 ? 0.6 : 1));
       this.nextTime += eighth; this.step++;
+      eighth = 60 / this.bpm / 2;
     }
   };
 

@@ -83,6 +83,7 @@
     <div class="row">
       <label class="fld">風格 <select id="selAccStyle"></select></label>
       <label class="fld" title="伴奏音量跟著你的彈奏力度走；彈很輕時拿掉反拍腳踏鈸">動態 <select id="selDyn"></select></label>
+      <label class="fld" title="伴奏的拍子跟著你彈的音走：漸快、漸慢都會跟；反拍和 16 分音符不影響速度"><input type="checkbox" id="chkFollow" checked>跟隨速度</label>
       <label class="fld">BPM <input id="inBpm" type="number" min="40" max="220" value="100"></label>
       <button class="btn sec" id="btnTap" title="照拍子點 4 下以上設定速度">Tap</button>
       <label class="fld">音量 <input id="inAccVol" type="range" min="0" max="100" value="70"></label>
@@ -97,12 +98,12 @@
     <li>知道調性時請取消「自動」並手動選調（例如 G 大調），準確度會明顯提升。</li>
     <li>點大字和弦或 ▾ 可收合／展開。</li>
     <li>需在 <code>localhost</code> 或 https 開啟（瀏覽器限制）。用 <code>http://區網IP</code> 開會無法擷取。</li>
-    <li>MIDI 鍵盤：開頁時自動偵測，有接鍵盤就自動連接（第一次 Chrome 會詢問 MIDI 權限，請按允許）；之後才插上也會自動連接。MIDI 模式：預設「全部琴鍵」——鋼琴曲（分解和弦、Alberti、踏板）、左手和弦＋右手旋律、左手單音＋右手和弦都能判；剛放開的音還算約 1 拍，最高音當旋律權重減半，短的經過音也減半，最低音當 bass。右手旋律很多和弦外音時，可改「只看低於 C4」。「動態」讓伴奏音量跟著你的力度走。按「開始伴奏」後，彈下第一個和弦就從第 1 拍開始。換和弦時 bass 會立刻跟上。鍵盤自己的聲音照常從鍵盤出，伴奏從電腦喇叭出。</li>
+    <li>MIDI 鍵盤：開頁時自動偵測，有接鍵盤就自動連接（第一次 Chrome 會詢問 MIDI 權限，請按允許）；之後才插上也會自動連接。MIDI 模式：預設「全部琴鍵」——鋼琴曲（分解和弦、Alberti、踏板）、左手和弦＋右手旋律、左手單音＋右手和弦都能判；剛放開的音還算約 1 拍，最高音當旋律權重減半，短的經過音也減半，最低音當 bass。右手旋律很多和弦外音時，可改「只看低於 C4」。「動態」讓伴奏音量跟著你的力度走。按「開始伴奏」後，彈下第一個和弦就從第 1 拍開始。換和弦時 bass 會立刻跟上。勾「跟隨速度」時，伴奏的拍子會跟著你落在拍點上的音走（漸快、漸慢都跟，反拍和 16 分音符不影響），BPM 欄會即時顯示目前速度。鍵盤自己的聲音照常從鍵盤出，伴奏從電腦喇叭出。</li>
   </ol>
 </main>
 <script src="/js/live/live-engine.js?v=7"></script>
 <script src="/js/chord-function.js?v=3"></script>
-<script src="/js/live/live-accomp.js?v=3"></script>
-<script src="/js/live/live-ui.js?v=18"></script>
+<script src="/js/live/live-accomp.js?v=4"></script>
+<script src="/js/live/live-ui.js?v=19"></script>
 </body>
 </html>

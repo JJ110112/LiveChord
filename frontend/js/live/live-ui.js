@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 18;
+  var BUILD = 19;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -217,7 +217,7 @@ function showDetecting(silent) {
   function saveMidiCfg() {
     try {
       localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
-        style: $('selAccStyle').value, dyn: $('selDyn').value, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+        style: $('selAccStyle').value, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
     } catch (e) {}
   }
   function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
@@ -269,7 +269,7 @@ function showDetecting(silent) {
 
   function onMidi(d) {
     var cmd = d[0] & 0xf0, n = d[1], v = d[2], t = performance.now() / 1000;
-    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); if (accomp) accomp.noteVelocity(v); }
+    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); if (accomp) { accomp.noteVelocity(v); accomp.onUserOnset(); } }
     else if (cmd === 0x80 || cmd === 0x90) mem.noteOff(n, t);
     else if (cmd === 0xb0 && n === 64) mem.pedal(v >= 64, t);   /* 延音踏板 */
     else return;
@@ -315,18 +315,21 @@ function showDetecting(silent) {
     $('selDyn').value = LiveAccomp.DYNAMICS[cfg.dyn] ? cfg.dyn : 'mid';
     if (cfg.bpm) $('inBpm').value = cfg.bpm;
     if (cfg.vol != null) $('inAccVol').value = cfg.vol;
+    $('chkFollow').checked = cfg.follow !== false;
     accomp = new LiveAccomp(function () { return engine && engine.cur ? { root: engine.cur.root, q: engine.cur.q } : null; });
     var sync = function () {
       accomp.setStyle($('selAccStyle').value); accomp.setBpm($('inBpm').value); accomp.setVolume($('inAccVol').value / 100);
-      accomp.setDynamics($('selDyn').value);
+      accomp.setDynamics($('selDyn').value); accomp.setFollow($('chkFollow').checked);
       mem.tau = Math.max(0.3, 60 / accomp.bpm * 0.8);   /* 放開的音約撐 1 拍：分解和弦湊得起來，又不拖到下一個和弦 */
       saveMidiCfg();
     };
-    ['selAccStyle', 'selDyn', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
+    ['selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
     $('inAccVol').addEventListener('input', sync);
     $('selSplit').addEventListener('change', evalNotes);
     $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });
     sync();
+    /* 跟隨中的速度即時寫回 BPM 欄（停止伴奏後下次從這個速度開始） */
+    accomp.onTempo = function (b) { $('inBpm').value = Math.round(b); };
     $('btnMidi').addEventListener('click', function () { connectMidi(false); });
     $('btnTap').addEventListener('click', function () {
       var t = performance.now();

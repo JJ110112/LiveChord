@@ -1,0 +1,65 @@
+// node tools/test_live_accomp.js — 伴奏速度跟隨（拍點鎖相）模擬測試，假時鐘、不發聲
+// 為什麼重要：使用者會自己放慢、加快（rubato），伴奏若死守 BPM 就會跟他打架；
+// 但旋律的反拍、16 分音符不能把速度帶走，否則伴奏會越彈越亂
+global.window = {};
+require('../frontend/js/live/live-accomp.js');
+const LiveAccomp = window.LiveAccomp;
+
+function sim({ bpm0 = 100, userBeatAt, nBeats = 24, extra = [], follow = true }) {
+  const ctx = { currentTime: 0, outputLatency: 0.02 };
+  const a = new LiveAccomp(() => ({ root: 0, q: 'maj' }));
+  a.ctx = ctx; ['_bass', '_kick', '_snare', '_hat'].forEach(k => { a[k] = () => {}; });
+  a.setBpm(bpm0); a.setFollow(follow);
+  a.running = true; a.step = 0; a.nextTime = 0; a.beatTimes = [];
+  // 使用者聽到伴奏第 1 拍（0 + 輸出延遲）時開始，之後照自己的速度彈；extra = 額外的非拍點音（相對秒數）
+  const onsets = [];
+  for (let k = 0; k < nBeats; k++) onsets.push({ t: ctx.outputLatency + userBeatAt(k), beat: k });
+  extra.forEach(t => onsets.push({ t: ctx.outputLatency + t }));
+  onsets.sort((x, y) => x.t - y.t);
+  const end = onsets[onsets.length - 1].t + 0.05, errs = [];
+  let i = 0;
+  for (let t = 0; t <= end; t += 0.005) {
+    ctx.currentTime = t;
+    a._schedule();
+    while (i < onsets.length && onsets[i].t <= t) {
+      const e = a.onUserOnset(onsets[i].t);
+      if (onsets[i].beat !== undefined) errs.push(e);
+      i++;
+    }
+  }
+  return { bpm: a.bpm, lastErrs: errs.slice(-4) };
+}
+
+const fails = [], near = (x, y, tol) => Math.abs(x - y) <= tol;
+const steady = bpm => k => k * 60 / bpm;
+// 1. 使用者比設定慢（100 → 90）：收斂到 90，最後幾拍誤差 < 25 ms
+let r = sim({ bpm0: 100, userBeatAt: steady(90) });
+if (!near(r.bpm, 90, 90 * 0.03)) fails.push(`穩定 90：伴奏 ${r.bpm.toFixed(1)} BPM`);
+if (r.lastErrs.some(e => e === undefined || Math.abs(e) > 0.025)) fails.push('穩定 90：最後幾拍誤差 ' + r.lastErrs.map(e => e && (e * 1000).toFixed(0)).join(','));
+// 2. 比設定快（100 → 112）
+r = sim({ bpm0: 100, userBeatAt: steady(112) });
+if (!near(r.bpm, 112, 112 * 0.03)) fails.push(`穩定 112：伴奏 ${r.bpm.toFixed(1)} BPM`);
+// 3. 漸慢 100 → 80（rubato / 樂句結尾）：跟得上，沒有脫鎖
+const rit = k => { let t = 0; for (let j = 0; j < k; j++) t += 60 / (100 - 20 * j / 23); return t; };
+r = sim({ bpm0: 100, userBeatAt: rit });
+if (!near(r.bpm, 80, 80 * 0.05)) fails.push(`漸慢到 80：伴奏 ${r.bpm.toFixed(1)} BPM`);
+if (r.lastErrs.some(e => e === undefined)) fails.push('漸慢：脫鎖（最後幾拍不在視窗內）');
+else if (r.lastErrs.reduce((s, e) => s + Math.abs(e), 0) / r.lastErrs.length > 0.035)
+  fails.push('漸慢：伴奏平均落後 ' + (r.lastErrs.reduce((s, e) => s + Math.abs(e), 0) / r.lastErrs.length * 1000).toFixed(0) + ' ms（> 35 ms 聽得出來）');
+// 3b. 人手誤差（100 BPM、每拍 ±12 ms）：速度不能漂
+r = sim({ bpm0: 100, userBeatAt: k => k * 0.6 + Math.sin(k * 2.3) * 0.012 });
+if (!near(r.bpm, 100, 1.5)) fails.push(`人手誤差 ±12 ms：伴奏漂到 ${r.bpm.toFixed(1)} BPM`);
+// 4. 速度正確、旋律有反拍八分和 16 分音符：速度不能被帶走
+const P = 0.6, ex = [];
+for (let k = 0; k < 24; k++) ex.push(k * P + P / 2, k * P + P * 0.25, k * P + P * 0.75);
+r = sim({ bpm0: 100, userBeatAt: steady(100), extra: ex });
+if (!near(r.bpm, 100, 2)) fails.push(`有反拍／16 分音：伴奏漂到 ${r.bpm.toFixed(1)} BPM`);
+// 5. 只彈反拍（切分），沒有正拍：不得改速度
+r = sim({ bpm0: 100, userBeatAt: k => k * P + P / 2 });
+if (!near(r.bpm, 100, 0.5)) fails.push(`只彈反拍：伴奏變成 ${r.bpm.toFixed(1)} BPM`);
+// 6. 關閉跟隨：維持設定
+r = sim({ bpm0: 100, userBeatAt: steady(90), follow: false });
+if (r.bpm !== 100) fails.push(`關閉跟隨仍改速度：${r.bpm}`);
+
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨測試: PASS');
+process.exit(fails.length ? 1 : 0);
