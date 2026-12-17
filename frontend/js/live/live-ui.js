@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 16;
+  var BUILD = 17;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -243,9 +243,21 @@ function showDetecting(silent) {
     }
   }
 
-  async function connectMidi() {
-    if (!navigator.requestMIDIAccess) { setStatus('此瀏覽器不支援 Web MIDI，請用 Chrome 或 Edge。', true); return; }
-    try { midi = await navigator.requestMIDIAccess(); } catch (e) { midi = null; setStatus('MIDI 權限被拒絕：' + e.message, true); return; }
+  /* auto = 網頁載入時自動呼叫：有鍵盤才進入 MIDI 模式，沒有就安靜等待（之後插上鍵盤會自動連接），
+     失敗不顯示錯誤（使用者可能只想用音訊擷取）。Chrome 第一次會詢問 MIDI 權限，之後記住。 */
+  var midiMode = false;
+  async function connectMidi(auto) {
+    if (!navigator.requestMIDIAccess) { if (!auto) setStatus('此瀏覽器不支援 Web MIDI，請用 Chrome 或 Edge。', true); return; }
+    if (!midi) {
+      try { midi = await navigator.requestMIDIAccess(); } catch (e) { midi = null; if (!auto) setStatus('MIDI 權限被拒絕：' + e.message, true); return; }
+    }
+    if (midiMode) return;
+    if (auto && !midi.inputs.size) {
+      /* 還沒有鍵盤：等插上時自動連接（正在擷取音訊時不打斷） */
+      midi.onstatechange = function () { if (!midiMode && !ac && midi.inputs.size) connectMidi(true); };
+      return;
+    }
+    midiMode = true;
     if (ac) stop();
     engine = new LiveChordEngine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true });
     refs.chkAuto.dispatchEvent(new Event('change'));
@@ -315,7 +327,7 @@ function showDetecting(silent) {
     $('selSplit').addEventListener('change', evalNotes);
     $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });
     sync();
-    $('btnMidi').addEventListener('click', connectMidi);
+    $('btnMidi').addEventListener('click', function () { connectMidi(false); });
     $('btnTap').addEventListener('click', function () {
       var t = performance.now();
       taps = taps.filter(function (x) { return t - x < 2500; }); taps.push(t);
@@ -343,6 +355,7 @@ function showDetecting(silent) {
   document.getElementById('page').appendChild(tag);
   buildHud();
   setupMidiUi();
+  connectMidi(true);
   $('btnStart').addEventListener('click', start);
   $('btnStop').addEventListener('click', stop);
 
