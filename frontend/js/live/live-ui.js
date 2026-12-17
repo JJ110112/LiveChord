@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 17;
+  var BUILD = 18;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };

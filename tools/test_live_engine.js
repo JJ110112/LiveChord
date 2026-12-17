@@ -194,6 +194,32 @@ allOk = run('A 小調 i-VI... (鎖定 Am=C 音階)', [[A, 'min'], [F, 'maj'], [C
   if (tr.last !== 'Cmaj7') fails.push('Alberti ii-V-I 結尾應為 Cmaj7，得到 ' + tr.last);
   tr = trace(seq([48, 55, 52, 55], 0).concat(seq([45, 52, 48, 52], 0.6)), 1.15);
   if (tr.seen.includes('Am7')) fails.push('C → Am（Alberti）不得出現假 Am7：' + tr.seen.join(' '));
+  // 使用者回報：左手按住 5-7-1-3（G3 B3 C4 E4 = Cmaj7），右手彈 2 跳成 G、彈 3 跳成 C。
+  // 左手和弦音全部按著時和聲沒變，右手（不論離左手遠近、放開與否）都不得換掉和弦；左手真的換和弦時仍要跟上
+  function held(steps) {   // steps: [t, [on...], [off...]]，回傳每步之後的和弦名
+    const e4 = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true }), m4 = new Engine.NoteMemory({ tau: 0.48 });
+    return steps.map(([t, ons, offs]) => {
+      (offs || []).forEach(n => m4.noteOff(n, t)); (ons || []).forEach(n => m4.noteOn(n, t));
+      const w = m4.weights(t + 0.03), s = e4.processWeighted(w.chroma, w.bassPc, w.melody, t + 0.03, w);
+      return s.chord && s.chord.name;
+    });
+  }
+  const LH = [55, 59, 60, 64];
+  [['R:2 D5', [74]], ['R:3 E5', [76]], ['R:2 D4（貼著左手）', [62]], ['R:2+R:4 D5 F5', [74, 77]]].forEach(([lab, rh]) => {
+    const r4 = held([[0, LH], [0.5, rh]]);
+    if (r4[1] !== 'Cmaj7') fails.push(`左手按住 5713 + ${lab} 應維持 Cmaj7，得到 ${r4[1]}`);
+  });
+  let r5 = held([[0, LH], [0.5, [74]], [0.9, [], [74]], [1.0, [76]]]);
+  if (r5.some(n => n !== 'Cmaj7')) fails.push('左手按住 5713，右手 2 放開再彈 3，應全程 Cmaj7：' + r5.join(' '));
+  r5 = held([[0, [48, 52, 55]], [0.5, [59]]]);
+  if (r5[1] !== 'Cmaj7') fails.push('按住 C 再加 B（同根升級）應為 Cmaj7，得到 ' + r5[1]);
+  r5 = held([[0, LH], [1.0, [57, 60, 64, 67], LH]]);
+  if (r5[1] !== 'Am7') fails.push('左手從 Cmaj7 換成 A C E G 應為 Am7，得到 ' + r5[1]);
+  // 使用者回報：彈 5-7-3（G3 B3 E4）顯示 Em 又馬上變 G —— 頂端的 E4 只比 B3 高四度，是和弦音（Em/G），不能當旋律減半
+  [[[55, 59, 64], 'Em', 'G3 B3 E4'], [[43, 47, 52], 'Em', 'G2 B2 E3'], [[48, 52, 55, 60], 'C', 'C3 E3 G3 C4（八度）']].forEach(([ns, want, lab]) => {
+    const r6 = held([[0, ns]]);
+    if (r6[0] !== want) fails.push(`${lab} 應為 ${want}，得到 ${r6[0]}`);
+  });
   const pass = !fails.length;
   console.log(`七和弦測試:${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
   allOk = allOk && pass;

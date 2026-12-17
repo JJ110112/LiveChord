@@ -300,18 +300,33 @@
    *  - 按住的音權重 1；放開後依 tau 秒指數衰減 → 分解和弦、Alberti、左手琶音也湊得成和弦
    *  - 延音踏板踩著時放開的音照算「還在響」，但衰減慢一倍（換和弦沒放踏板時舊音會自然退場）
    *  - 很短的音（< 0.12 s，多半是經過音／裝飾音）權重減半
-   *  - 同時有 ≥ 3 個音名、且最高音比次高音高出四度以上（跟和弦分開）時，最高音當旋律，權重 × 0.5；
-   *    密集排列的和弦（例如 B3 D4 F4）最高音是和弦音，不減半，否則頂端的七音會被吃掉
-   *  - 低音 = 權重 ≥ 0.4 的最低音（不能只看按著的鍵：Alberti 每一刻按著的可能是上方的音）
+   *  - 同時有 ≥ 3 個音名、且最高音比次高音高出五度以上（≥ 8 半音，跟和弦分開）時，最高音當旋律，權重 × 0.5；
+   *    和弦內的音程（轉位、密集排列，最多到四／五度，例如 G3 B3 E4 = Em/G、B3 D4 F4）不算旋律，
+   *    否則頂端的和弦音被減半：G3 B3 E4 會判成 G、頂端的七音會被吃掉
+   *    被判成旋律的音放開後仍是旋律（否則右手 2 放開、再彈 3 時，淡出中的 2 會以全權重把 Cmaj7 拉成 G）
+   *  - 低音 = 權重 ≥ 0.4、非旋律的最低音（不能只看按著的鍵：Alberti 每一刻按著的可能是上方的音；
+   *    也不能讓低音淡出得更慢：上一個和弦較低的 bass 會壓過新和弦的 bass，G7 → C 會被判成 G7 / Em）
    *  - onset[pc] = 該音名最近一次按下的時間，bassOnset = 低音那個音按下的時間
+   *  - 同時按下 ≥ 3 個鍵（60 ms 內）= 新的和弦手勢：在它之前按下、已放開（含踏板延音）的音視為舊和聲，
+   *    權重 × 0.3 且不能當低音（左手 Cmaj7 換到 Am7 時，剛放開的 G3 比新的 A3 低，不能讓它當 bass）。
+   *    Alberti／分解和弦一次只按一個鍵，不會觸發
    *  - split < 128 時，split 以上的音只參與調性（只看左手模式） */
   function NoteMemory(opts) {
     opts = opts || {};
     this.tau = opts.tau || 0.5;
     this.notes = {};      /* midi → { on, off, pedal } */
     this.pedalDown = false;
+    this.blockAt = -1e9;
   }
-  NoteMemory.prototype.noteOn = function (m, t) { this.notes[m] = { on: t, off: null, pedal: false }; };
+  NoteMemory.prototype.noteOn = function (m, t) {
+    this.notes[m] = { on: t, off: null, pedal: false };
+    var first = t, cnt = 0;
+    for (var k in this.notes) {
+      var n = this.notes[k];
+      if (n.off === null && !n.pedal && t - n.on <= 0.06) { cnt++; if (n.on < first) first = n.on; }
+    }
+    if (cnt >= 3) this.blockAt = first;
+  };
   NoteMemory.prototype.noteOff = function (m, t) {
     var n = this.notes[m];
     if (!n || n.off !== null) return;
@@ -324,10 +339,10 @@
     for (var m in this.notes) { var n = this.notes[m]; if (n.pedal) { n.pedal = false; n.off = t; } }
   };
   NoteMemory.prototype._w = function (n, t) {
-    var w;
-    if (n.pedal) w = Math.exp(-(t - n.on - (n.dur || 0)) / (this.tau * 2));
+    var w, tau = this.tau;
+    if (n.pedal) w = Math.exp(-(t - n.on - (n.dur || 0)) / (tau * 2));
     else if (n.off === null) return 1;
-    else w = Math.exp(-(t - n.off) / this.tau);
+    else w = Math.exp(-(t - n.off) / tau);
     return n.dur < 0.12 ? w * 0.5 : w;
   };
   /** 回傳 { chroma[12], melody[12], bassPc, held:[midi], active:[midi] }，並清掉衰減到 < 0.1 的音 */
@@ -338,20 +353,22 @@
       var n = this.notes[m], w = this._w(n, t);
       if (w < 0.1) { delete this.notes[m]; continue; }
       if (n.off === null && !n.pedal) held.push(+m);
-      list.push({ m: +m, w: w, on: n.on });
+      var stale = (n.off !== null || n.pedal) && n.on < this.blockAt;
+      list.push({ m: +m, w: stale ? w * 0.3 : w, on: n.on, n: n, stale: stale });
     }
     list.sort(function (a, b) { return a.m - b.m; });
     var chordList = list.filter(function (e) { return e.m < split; });
     list.forEach(function (e) { if (e.m >= split) melody[e.m % 12] = Math.max(melody[e.m % 12], e.w); });
+    chordList.forEach(function (e) { if (e.n.melody) e.w *= 0.5; });
     var pcSet = {};
     chordList.forEach(function (e) { if (e.w >= 0.3) pcSet[e.m % 12] = 1; });
     if (Object.keys(pcSet).length >= 3 && chordList.length >= 2) {
       var top = chordList[chordList.length - 1], below = chordList[chordList.length - 2];
-      if (top.m - below.m >= 5) top.w *= 0.5;
+      if (!top.n.melody && top.m - below.m >= 8) { top.n.melody = true; top.w *= 0.5; }
     }
     var bassPc = -1, bassOnset = 0, onset = [];
     for (i = 0; i < 12; i++) onset.push(-1e9);
-    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4) { bassPc = chordList[i].m % 12; bassOnset = chordList[i].on; break; }
+    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4 && !chordList[i].n.melody && !chordList[i].stale) { bassPc = chordList[i].m % 12; bassOnset = chordList[i].on; break; }
     chordList.forEach(function (e) { onset[e.m % 12] = Math.max(onset[e.m % 12], e.on); });
     chordList.forEach(function (e) { var pc = e.m % 12; chroma[pc] = Math.max(chroma[pc], e.w); });
     return { chroma: chroma, melody: melody, bassPc: bassPc, held: held, onset: onset, bassOnset: bassOnset,
@@ -397,6 +414,17 @@
     return true;
   };
 
+  /* 目前和弦的每個和弦音都還「按著」（實際按住的鍵，踏板延音不算）時，和聲沒有變：上面加的音是旋律或延伸音，
+     只允許換成同根和弦（C → Cmaj7 可以，Cmaj7 → G 不行）。例：左手按住 5-7-1-3（Cmaj7），右手彈 2 不會跳成 G。 */
+  LiveChordEngine.prototype._heldLockRoot = function () {
+    var cur = this.cur, tm = this.timing;
+    if (!cur || !tm || !tm.held || !tm.held.length) return null;
+    var hp = {}, ivs = TPL_IV[cur.q] || TPL_7[cur.q];
+    tm.held.forEach(function (m) { hp[m % 12] = 1; });
+    for (var i = 0; i < ivs.length; i++) if (!hp[(cur.root + ivs[i]) % 12]) return null;
+    return cur.root;
+  };
+
   LiveChordEngine.prototype._decide = function () {
     if (this.warm < this.warmFrames) return; // 剛開始/換曲後先累積幾幀 chroma，避免第一幀亂判
     var scaleRoot = this._scaleRoot(), cands = this._candidates(scaleRoot);
@@ -405,9 +433,10 @@
     sum = Math.sqrt(sum) || 1;
     for (i = 0; i < 12; i++) cn[i] = this.chroma[i] / sum;
     var bn = normMax(Float32Array.from(this.bass));
-    var best = null, curScore = -9;
+    var best = null, curScore = -9, lockRoot = this._heldLockRoot();
     for (var ci = 0; ci < cands.length; ci++) {
       var cd = cands[ci], tpl = TEMPLATES[cd.id], dot = 0;
+      if (lockRoot !== null && cd.root !== lockRoot) continue;
       if (this.sevenths && !this._eligible7(cd)) continue;
       for (i = 0; i < 12; i++) dot += cn[i] * tpl[i];
       cd.score = dot + 0.22 * bn[cd.root] + cd.prior;
