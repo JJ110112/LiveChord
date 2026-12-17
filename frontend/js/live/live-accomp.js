@@ -1,5 +1,5 @@
 /* live-accomp.js — 即時伴奏（你彈、AI 跟）實驗。純 WebAudio，不用 Tone.js。
- * 每個八分音符讀一次「目前和弦」（getChord 回傳 { root: 0-11, q: 'maj'|'min'|'dim' } 或 null），
+ * 每個八分音符讀一次「目前和弦」（getChord 回傳 { root: 0-11, q: 'maj'|'min'|'dim'|七和弦, bass: 轉位低音 0-11 或 -1 } 或 null），
  * 用 lookahead 排程（每 25 ms 排未來 120 ms）。換和弦時 bass 立刻改彈新根音，不等下一拍。
  */
 (function (root) {
@@ -143,8 +143,8 @@
     if (this.armed && this.getChord()) { this._go(); return; }
     if (!this.running) return;
     var c = this.getChord();
-    if (!c || c.root + ':' + c.q === this.lastChordId) return;
-    this.lastChordId = c.root + ':' + c.q;
+    if (!c || chordId(c) === this.lastChordId) return;
+    this.lastChordId = chordId(c);
     var now = this.ctx.currentTime + 0.005, eighth = 60 / this.bpm / 2, queued = [], self = this;
     this.voices.forEach(function (v) {
       self._kill(v, now);
@@ -173,7 +173,7 @@
       var c = this.getChord(), b = st.bass[s];
       if (c && b) {
         this._bass(this._bassMidi(c, b), t, eighth * st.len * 0.92, b);
-        this.lastChordId = c.root + ':' + c.q;
+        this.lastChordId = chordId(c);
       }
       var d = st.drum[s], g = st.drumGain || 1;
       if (d.indexOf('k') >= 0) this._kick(t, g);
@@ -185,10 +185,15 @@
     }
   };
 
-  /* 根音放在 E1–D♯2（MIDI 28–39）；三度、五度依和弦性質（含七和弦：m7 / m7b5 / dim7 小三度，m7b5 / dim7 減五度） */
+  function chordId(c) { return c.root + ':' + c.q + '/' + (c.bass >= 0 ? c.bass : ''); }
+
+  /* 根音放在 E1–D♯2（MIDI 28–39）；三度、五度依和弦性質（含七和弦：m7 / m7b5 / dim7 小三度，m7b5 / dim7 減五度）。
+     轉位（c.bass ≥ 0）：根音位置（R、高八度 8）改彈轉位低音，放在根音之上（C/E = E2，不是比根音低的 E1），
+     其他音（五度、三度…）照舊，所以 C/E 的流行 8 Beat 是 E E G E E' G */
   var MINOR_3RD = { min: 1, dim: 1, m7: 1, m7b5: 1, dim7: 1 }, FLAT_5TH = { dim: 1, m7b5: 1, dim7: 1 };
   LiveAccomp.prototype._bassMidi = function (c, deg) {
     var base = 28 + ((c.root - 4 + 12) % 12), iv = IV[deg];
+    if ((deg === 'R' || deg === '8') && c.bass >= 0 && c.bass !== c.root) iv += (c.bass - c.root + 12) % 12;
     if (deg === '3' && MINOR_3RD[c.q]) iv = 3;
     if (deg === '5' && FLAT_5TH[c.q]) iv = 6;
     return base + iv;

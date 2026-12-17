@@ -88,5 +88,26 @@ if (r.bpm !== 100) fails.push(`關閉跟隨仍改速度：${r.bpm}`);
   run(a, ctx, 0, 6, t => { if (Math.round(t * 100) % 12 === 0) a.touch(); });
   if (pausedAt !== null) fails.push(`按住長音時伴奏在 ${pausedAt.toFixed(2)} s 停了`);
 })();
-console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停測試: PASS');
+// 使用者要求：轉位和弦時 bass 彈最低音（C/E 彈 E）。根音位置改彈轉位低音、放在根音之上（E2，不掉到 E1），
+// 五度等其他音照舊；原位照彈根音；換轉位（C → C/E）時已排好的 bass 要改掉，不能先響一聲 C
+(function () {
+  const a = new LiveAccomp(() => null), C = { root: 0, q: 'maj', bass: -1 }, CE = { root: 0, q: 'maj', bass: 4 }, CG = { root: 0, q: 'maj', bass: 7 };
+  const exp = (c, d, want, lab) => { const m = a._bassMidi(c, d); if (m !== want) fails.push(`${lab} ${d} 應為 MIDI ${want}，得到 ${m}`); };
+  exp(C, 'R', 36, 'C 原位'); exp(C, '5', 43, 'C 原位');
+  exp(CE, 'R', 40, 'C/E'); exp(CE, '8', 52, 'C/E'); exp(CE, '5', 43, 'C/E');
+  exp(CG, 'R', 43, 'C/G');
+  exp({ root: 9, q: 'min', bass: 0 }, 'R', 36, 'Am/C');
+  let cur = C; const played = [];
+  const b = new LiveAccomp(() => cur), ctx = { currentTime: 0, outputLatency: 0 };
+  b.ctx = ctx; ['_kick', '_snare', '_hat'].forEach(k => { b[k] = () => {}; });
+  b._bass = (m, t) => played.push({ m, t }); b._kill = () => {};
+  b.setBpm(100); b.running = true; b.step = 0; b.nextTime = 0; b.lastActivity = 0;
+  for (let t = 0; t < 1.0; t += 0.005) { ctx.currentTime = t; b.lastActivity = t; b._schedule(); }
+  cur = CE; played.length = 0; b.onChordChange();
+  for (let t = 1.0; t < 2.0; t += 0.005) { ctx.currentTime = t; b.lastActivity = t; b._schedule(); }
+  const roots = played.filter(p => p.m === 36);
+  if (roots.length) fails.push('換成 C/E 後還彈了 C2（MIDI 36）' + roots.length + ' 次');
+  if (!played.some(p => p.m === 40)) fails.push('換成 C/E 後沒有彈 E2（MIDI 40）');
+})();
+console.log(fails.length ? 'FAIL\n  ' + fails.join('\n  ') : '速度跟隨＋自動暫停＋轉位低音測試: PASS');
 process.exit(fails.length ? 1 : 0);

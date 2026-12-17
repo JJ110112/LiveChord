@@ -262,6 +262,22 @@ allOk = run('A 小調 i-VI... (鎖定 Am=C 音階)', [[A, 'min'], [F, 'maj'], [C
   if (r !== 'C Cmaj7 Em') fails.push('Cmaj7 分解 → E G B E 分解（同音區）應換到 Em，得到 ' + r);
   r = names(fig([48, 55, 52, 55], 0, 0.2, 0.18, 2).concat([[1.6, 1, 45], [1.6, 1, 48], [1.61, 1, 52], [1.62, 1, 55], [2.5, 0, 45], [2.5, 0, 48], [2.5, 0, 52], [2.5, 0, 55]]));
   if (!/^C Am(7)?( Am7)?$/.test(r) || !r.endsWith('Am7')) fails.push('C 分解 → A C E G 一起按應換到 Am7，得到 ' + r);
+  // 轉位低音（使用者要求 bass 彈最低音）：低音取這個和弦開始時彈的最低音，不是「現在最低的音」——
+  // 原位分解和弦的根音淡出後，最低的會變成 E / G，不能讓伴奏 bass 因此彈 E、G
+  const inv = (ev, end) => { const eng = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true }), mem = new Engine.NoteMemory(), seen = [];
+    ev.sort((a, b) => a[0] - b[0]); let k = 0;
+    for (let t = 0; t < end; t += 0.03) { while (k < ev.length && ev[k][0] <= t) { const e = ev[k++]; e[1] ? mem.noteOn(e[2], e[0]) : mem.noteOff(e[2], e[0]); }
+      const w = mem.weights(t), s = eng.processWeighted(w.chroma, w.bassPc, w.melody, t, w);
+      if (s.chord) { const lab = s.chord.name + (s.invBass >= 0 ? '/' + Engine.noteName(s.invBass) : ''); if (seen[seen.length - 1] !== lab) seen.push(lab); } }
+    return seen.join(' '); };
+  const blk = (ns, t0, t1) => ns.flatMap(m => [[t0, 1, m], [t1, 0, m]]);
+  [[blk([40, 43, 48], 0, 1), 'C/E', 'E2 G2 C3 一起按'], [blk([43, 48, 52], 0, 1), 'C/G', 'G2 C3 E3 一起按'],
+   [blk([48, 52, 55], 0, 1), 'C', 'C3 E3 G3 原位'], [fig([48, 55, 52, 55], 0, 0.2, 0.18, 4), 'C', 'C 原位 Alberti（根音淡出不能變轉位）'],
+   [fig([40, 48, 43, 48], 0, 0.2, 0.18, 4), 'C/E', 'C/E 分解 E2 C3 G2 C3'],
+   [blk([48, 52, 55], 0, 1).concat(blk([40, 43, 48], 1, 2)), 'C C/E', 'C → C/E（左手換轉位）'],
+   [blk([40, 43, 48], 0, 1).concat(blk([48, 52, 55], 1, 2)), 'C/E C', 'C/E → C'],
+   [blk([45, 48, 52], 0, 1).concat(blk([48, 52, 57], 1, 2)), 'Am Am/C', 'Am → Am/C']].forEach(([ev, want, lab]) => {
+    const got = inv(ev, 2.5); if (got !== want) fails.push(`${lab} 應為 ${want}，得到 ${got}`); });
   const pass = !fails.length;
   console.log(`分解和弦不跳動測試: ${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
   allOk = allOk && pass;

@@ -163,7 +163,7 @@
     this.rms = 0;
     this.silentFrames = 0;
     this.warm = 0;
-    this.fig = null; this.blockSeen = -1e9;
+    this.fig = null; this.blockSeen = -1e9; this.invBass = -1;
   };
 
   /** 換曲：清掉這首歌的所有狀態（保留使用者鎖定的調性）。持續無聲 ≥ silenceResetSec 時自動呼叫，也可手動呼叫。 */
@@ -499,6 +499,14 @@
     var bass = this.figBreak != null && this.breakBass != null ? this.breakBass : tm.bassMidi, on = this.t;
     tm.notes.forEach(function (e) { if (e.m === bass) on = e.on; });
     this.fig = { bass: bass, t: this.t, seen: this.t, lastOn: on, period: 0 };
+    /* 轉位低音：這個和弦開始時彈的最低音是和弦音、但不是根音（C/E 的 E）→ 伴奏 bass 改彈它。
+       用和弦開始時的那個音、不用「現在最低的音」：分解和弦的根音放開淡出後，最低的會變成上方的音，bass 會跟著跳。
+       低音是和弦外的音（經過音）時照彈根音。停頓（記憶清空）不清掉：同一個和弦停一下再彈，bass 不會從 E 跳回 C */
+    var cur = this.cur, ivs = cur && (TPL_7[cur.q] || TPL_IV[cur.q]), pc = bass >= 0 ? bass % 12 : -1;
+    this.invBass = -1;
+    if (ivs && pc >= 0 && pc !== cur.root) {
+      for (var i = 0; i < ivs.length; i++) if ((cur.root + ivs[i]) % 12 === pc) this.invBass = pc;
+    }
   };
 
   LiveChordEngine.prototype._decide = function () {
@@ -560,7 +568,7 @@
       var m = this.trans[prev.roman] || (this.trans[prev.roman] = {});
       m[nc.roman] = (m[nc.roman] || 0) + 1;
     }
-    this.cur = nc; this.pending = null;
+    this.cur = nc; this.pending = null; this.invBass = -1;
     this._setFigure();
     this.history.push({ t: this.t, roman: nc.roman, name: nc.name });
     if (this.history.length > 24) this.history.shift();
@@ -609,6 +617,7 @@
       key: { tonic: k.tonic, mode: k.mode, name: noteName(k.tonic, flats) + (k.mode === 'minor' ? ' minor' : ' major'),
         scaleRoot: scaleRoot, auto: !this.lock, conf: this.autoKey.conf, flats: flats },
       chord: this.cur, pending: this.pending, next: next,
+      invBass: this.cur ? this.invBass : -1,   /* 轉位低音音名（-1 = 原位，bass 彈根音） */
       chroma: Array.prototype.slice.call(this.chroma), history: this.history.slice()
     };
   };

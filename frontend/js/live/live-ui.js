@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 21;
+  var BUILD = 22;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -122,7 +122,7 @@ function showDetecting(silent) {
     else {
       var fnHist = fnOf(st.history.map(function (h) { return h.name; }), keyStr(st.key), true);
       var fn = fnHist[fnHist.length - 1] || fnOf([cur.name], keyStr(st.key), true)[0];
-      nameEl.textContent = cur.name;
+      nameEl.textContent = cur.name + (st.invBass >= 0 ? '/' + LiveChordEngine.noteName(st.invBass, st.key.flats) : '');
       nameEl.className = 'chord-name' + (fn ? ' fn-' + fn.cls : (cur.diatonic ? '' : ' pass')) + (st.silent ? ' dim' : '');
       if (fn) {
         var lab = fn.kind ? KIND_LABEL[fn.kind] : FN_LABEL[fn.cls];
@@ -278,10 +278,11 @@ function showDetecting(silent) {
     evalTimer = setTimeout(evalNotes, 30);
   }
 
+  function chordKey() { return engine && engine.cur ? engine.cur.id + '/' + engine.invBass : null; }
   function evalNotes() {
     if (!engine) return;
     var t = performance.now() / 1000, w = mem.weights(t, +$('selSplit').value);
-    var prev = engine.cur && engine.cur.id, st = engine.processWeighted(w.chroma, w.bassPc, w.melody, t, w);
+    var prev = chordKey(), st = engine.processWeighted(w.chroma, w.bassPc, w.melody, t, w);
     render(st);
     w.held.sort(function (a, b) { return a - b; });
     /* 只列使用者正按著的鍵（不分左右手：全鍵盤判和弦，不知道哪隻手彈的） */
@@ -293,7 +294,7 @@ function showDetecting(silent) {
     if (w.held.length) accomp.touch();   /* 按住和弦（長音）算還在彈，不會自動暫停 */
     var resume = accomp.paused && resumePending && st.chord;
     resumePending = false;
-    if (resume || (st.chord && st.chord.id) !== prev) {
+    if (resume || chordKey() !== prev) {   /* 換和弦或換轉位（C → C/E）都讓 bass 立刻跟上 */
       var wasArmed = accomp.armed;
       accomp.onChordChange();   /* 待命／暫停中 → 從第 1 拍開始；播放中 → bass 跟新和弦 */
       if (wasArmed && accomp.running) setStatus('伴奏中（' + Math.round(accomp.bpm) + ' BPM）。');
@@ -320,7 +321,7 @@ function showDetecting(silent) {
     if (cfg.bpm) $('inBpm').value = cfg.bpm;
     if (cfg.vol != null) $('inAccVol').value = cfg.vol;
     $('chkFollow').checked = cfg.follow !== false;
-    accomp = new LiveAccomp(function () { return engine && engine.cur ? { root: engine.cur.root, q: engine.cur.q } : null; });
+    accomp = new LiveAccomp(function () { return engine && engine.cur ? { root: engine.cur.root, q: engine.cur.q, bass: engine.invBass } : null; });
     var sync = function () {
       accomp.setStyle($('selAccStyle').value); accomp.setBpm($('inBpm').value); accomp.setVolume($('inAccVol').value / 100);
       accomp.setDynamics($('selDyn').value); accomp.setFollow($('chkFollow').checked);
