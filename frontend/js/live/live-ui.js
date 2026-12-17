@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 25;
+  var BUILD = 26;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -217,17 +217,21 @@ function showDetecting(silent) {
   function saveMidiCfg() {
     try {
       localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
-        style: $('selAccStyle').value, bassOut: $('selAccOut').options.length > 1 ? $('selAccOut').value : midiCfg().bassOut, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+        style: $('selAccStyle').value, bassOut: bassOutPicked ? ($('selAccOut').value || 'synth') : midiCfg().bassOut, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
     } catch (e) {}
   }
   function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
 
   /* bass 音色：MIDI 輸出埠清單（插拔時更新）；選擇記在 localStorage，埠不在時退回瀏覽器合成。
      還沒選過（沒有存檔）時預設跟輸入同名的鍵盤（接 AstroLab 就用 AstroLab 的音色）；選過「瀏覽器合成」就尊重。
-     存檔欄位叫 bassOut（build 23–24 的 out 欄位在頁面一打開就存成 ''，分不出使用者有沒有選過，故不沿用） */
+     只有使用者親手改這個選單才存（bassOutPicked），選「瀏覽器合成」存成 'synth'；
+     改別的設定（音量、BPM…）時不能把當下的選單值一起存進去——build 25 就這樣把還沒選到鍵盤時的 '' 存成了「選過合成」。
+     所以存檔是 '' 或沒有都當「沒選過」 */
+  var bassOutPicked = false;
   function fillOutputs() {
     var sel = $('selAccOut'), saved = midiCfg().bassOut, want = sel.options.length > 1 ? sel.value : saved;
-    if (want === undefined) {
+    if (want === 'synth') want = '';
+    else if (!want && !bassOutPicked) {
       var inNames = []; midi.inputs.forEach(function (p) { inNames.push(p.name); });
       want = '';
       midi.outputs.forEach(function (p) { if (!want && inNames.indexOf(p.name) >= 0) want = p.id; });
@@ -363,6 +367,7 @@ function showDetecting(silent) {
     ['selAccOut', 'selAccStyle', 'selDyn', 'chkFollow', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
     $('inAccVol').addEventListener('input', sync);
     $('selSplit').addEventListener('change', evalNotes);
+    $('selAccOut').addEventListener('change', function () { bassOutPicked = true; saveMidiCfg(); });
     $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });
     sync();
     /* 跟隨中的速度即時寫回 BPM 欄（停止伴奏後下次從這個速度開始） */
