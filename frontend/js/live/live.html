@@ -52,6 +52,15 @@
   .hud.mini .hud-main { margin-top:0; }
   .hud.mini .hud-bar { justify-content:flex-end; position:absolute; right:8px; top:6px; }
   .hud.mini { position:relative; }
+  .midi-box { border:1px solid var(--line); border-radius:10px; padding:4px 12px 8px; margin:4px 0 10px; }
+  .midi-title { font-size:13px; font-weight:700; margin:8px 0 0; }
+  .midi-box .row { align-items:center; margin:8px 0; }
+  .fld { font-size:12.5px; color:var(--dim); display:flex; align-items:center; gap:4px; }
+  .fld select, .fld input[type=number] { background:#12141a; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:3px 4px; font-size:12.5px; }
+  .fld input[type=number] { width:58px; }
+  .fld input[type=range] { width:80px; }
+  #midiNotes { font-size:12.5px; color:var(--dim); min-height:18px; }
+  #midiNotes b { color:var(--fg); }
 </style>
 </head>
 <body>
@@ -64,6 +73,23 @@
     
     <button class="btn sec" id="btnStop" disabled>停止</button>
   </div>
+  <div class="midi-box">
+    <div class="midi-title">或：接 MIDI 鍵盤——你彈，AI 跟</div>
+    <div class="row">
+      <button class="btn sec" id="btnMidi">連接 MIDI 鍵盤</button>
+      <label class="fld">輸入 <select id="selMidiIn" disabled></select></label>
+      <label class="fld" title="全部琴鍵：所有按住的音一起判和弦，最低音當 bass。只看低於 X：只用左手判和弦，右手旋律只參與調性判斷">和弦判斷 <select id="selSplit"></select></label>
+    </div>
+    <div class="row">
+      <label class="fld">風格 <select id="selAccStyle"></select></label>
+      <label class="fld" title="伴奏音量跟著你的彈奏力度走；彈很輕時拿掉反拍腳踏鈸">動態 <select id="selDyn"></select></label>
+      <label class="fld">BPM <input id="inBpm" type="number" min="40" max="220" value="100"></label>
+      <button class="btn sec" id="btnTap" title="照拍子點 4 下以上設定速度">Tap</button>
+      <label class="fld">音量 <input id="inAccVol" type="range" min="0" max="100" value="70"></label>
+      <button class="btn" id="btnAcc" disabled>開始伴奏</button>
+    </div>
+    <div id="midiNotes"></div>
+  </div>
   <div id="status"></div>
   <div id="hudHome"></div>
   <ol class="tips">
@@ -71,10 +97,12 @@
     <li>知道調性時請取消「自動」並手動選調（例如 G 大調），準確度會明顯提升。</li>
     <li>點大字和弦或 ▾ 可收合／展開。</li>
     <li>需在 <code>localhost</code> 或 https 開啟（瀏覽器限制）。用 <code>http://區網IP</code> 開會無法擷取。</li>
+    <li>MIDI 模式：預設「全部琴鍵」——鋼琴曲（分解和弦、Alberti、踏板）、左手和弦＋右手旋律、左手單音＋右手和弦都能判；剛放開的音還算約 1 拍，最高音當旋律權重減半，短的經過音也減半，最低音當 bass。右手旋律很多和弦外音時，可改「只看低於 C4」。「動態」讓伴奏音量跟著你的力度走。按「開始伴奏」後，彈下第一個和弦就從第 1 拍開始。換和弦時 bass 會立刻跟上。鍵盤自己的聲音照常從鍵盤出，伴奏從電腦喇叭出。</li>
   </ol>
 </main>
-<script src="/js/live/live-engine.js?v=3"></script>
+<script src="/js/live/live-engine.js?v=5"></script>
 <script src="/js/chord-function.js?v=3"></script>
-<script src="/js/live/live-ui.js?v=11"></script>
+<script src="/js/live/live-accomp.js?v=2"></script>
+<script src="/js/live/live-ui.js?v=15"></script>
 </body>
 </html>

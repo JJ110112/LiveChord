@@ -175,10 +175,10 @@
     return k.mode === 'minor' ? (k.tonic + 3) % 12 : k.tonic;
   };
 
-  LiveChordEngine.prototype._updateKey = function () {
-    var i, mx = 0;
-    for (i = 0; i < 12; i++) if (this.chroma[i] > mx) mx = this.chroma[i];
-    if (mx > 0) for (i = 0; i < 12; i++) this.keyAcc[i] = this.keyAcc[i] * this.keyDecay + this.chroma[i] / mx;
+  LiveChordEngine.prototype._updateKey = function (src) {
+    var c = src || this.chroma, i, mx = 0;
+    for (i = 0; i < 12; i++) if (c[i] > mx) mx = c[i];
+    if (mx > 0) for (i = 0; i < 12; i++) this.keyAcc[i] = this.keyAcc[i] * this.keyDecay + c[i] / mx;
     this.keyFrames++;
     var best = null, bestOther = -2, scores = [];
     for (var t = 0; t < 12; t++) {
@@ -253,6 +253,96 @@
     this._decide();
     return this.state();
   };
+
+  /** MIDI 輸入：chordNotes = 和弦手（分割點以下）目前按住的 MIDI 音高，melodyNotes = 旋律手的音（只參與調性判斷）。
+   *  音名是確定的，不做平滑；和弦手少於 2 個不同音名時沿用目前和弦（放開琴鍵或單音經過音不換和弦）。
+   *  建議用 { confirmFrames: 1, margin: 0, warmFrames: 0 } 建立引擎，按下即換。 */
+  LiveChordEngine.prototype.processNotes = function (chordNotes, melodyNotes, t) {
+    var pcs = new Float32Array(12), mel = new Float32Array(12), lowest = -1;
+    (chordNotes || []).forEach(function (m) { pcs[m % 12] = 1; if (lowest < 0 || m < lowest) lowest = m; });
+    (melodyNotes || []).forEach(function (m) { mel[m % 12] = 1; });
+    return this.processWeighted(pcs, lowest < 0 ? -1 : lowest % 12, mel, t);
+  };
+
+  /** 加權版：chroma[12] = 各音名權重（0-1），bassPc = 低音音名（-1 = 無），melody[12] = 只參與調性的音。
+   *  權重 ≥ 0.3 的音名少於 2 個時沿用目前和弦。 */
+  LiveChordEngine.prototype.processWeighted = function (chroma, bassPc, melody, t) {
+    var keyC = new Float32Array(12), n = 0, any = false, i;
+    if (t != null) this.t = t;
+    this.silent = false;
+    for (i = 0; i < 12; i++) {
+      if (chroma[i] >= 0.3) n++;
+      keyC[i] = Math.max(chroma[i], melody ? melody[i] * 0.5 : 0);
+      if (keyC[i] > 0) any = true;
+    }
+    if (!any) return this.state();
+    this._updateKey(keyC);
+    if (n < 2) return this.state();
+    this.chroma = Float32Array.from(chroma);
+    this.bass = new Float32Array(12); if (bassPc >= 0) this.bass[bassPc] = 1;
+    this.warm = Math.max(this.warm, this.warmFrames);
+    this._decide();
+    return this.state();
+  };
+
+  /** 全鍵盤和弦記憶（類似編曲琴的 AI 全鍵盤和弦辨識），純邏輯、時間由呼叫者給（秒）。
+   *  - 按住的音權重 1；放開後依 tau 秒指數衰減 → 分解和弦、Alberti、左手琶音也湊得成和弦
+   *  - 延音踏板踩著時放開的音照算「還在響」，但衰減慢一倍（換和弦沒放踏板時舊音會自然退場）
+   *  - 很短的音（< 0.12 s，多半是經過音／裝飾音）權重減半
+   *  - 同時有 ≥ 3 個音名時，最高音當旋律，權重 × 0.5
+   *  - 低音 = 權重 ≥ 0.4 的最低音
+   *  - split < 128 時，split 以上的音只參與調性（只看左手模式） */
+  function NoteMemory(opts) {
+    opts = opts || {};
+    this.tau = opts.tau || 0.5;
+    this.notes = {};      /* midi → { on, off, pedal } */
+    this.pedalDown = false;
+  }
+  NoteMemory.prototype.noteOn = function (m, t) { this.notes[m] = { on: t, off: null, pedal: false }; };
+  NoteMemory.prototype.noteOff = function (m, t) {
+    var n = this.notes[m];
+    if (!n || n.off !== null) return;
+    if (this.pedalDown) n.pedal = true; else n.off = t;
+    n.dur = t - n.on;
+  };
+  NoteMemory.prototype.pedal = function (down, t) {
+    this.pedalDown = down;
+    if (down) return;
+    for (var m in this.notes) { var n = this.notes[m]; if (n.pedal) { n.pedal = false; n.off = t; } }
+  };
+  NoteMemory.prototype._w = function (n, t) {
+    var w;
+    if (n.pedal) w = Math.exp(-(t - n.on - (n.dur || 0)) / (this.tau * 2));
+    else if (n.off === null) return 1;
+    else w = Math.exp(-(t - n.off) / this.tau);
+    return n.dur < 0.12 ? w * 0.5 : w;
+  };
+  /** 回傳 { chroma[12], melody[12], bassPc, held:[midi], active:[midi] }，並清掉衰減到 < 0.1 的音 */
+  NoteMemory.prototype.weights = function (t, split) {
+    var chroma = new Float32Array(12), melody = new Float32Array(12), list = [], held = [], m, i;
+    split = split || 128;
+    for (m in this.notes) {
+      var n = this.notes[m], w = this._w(n, t);
+      if (w < 0.1) { delete this.notes[m]; continue; }
+      if (n.off === null && !n.pedal) held.push(+m);
+      list.push({ m: +m, w: w });
+    }
+    list.sort(function (a, b) { return a.m - b.m; });
+    var chordList = list.filter(function (e) { return e.m < split; });
+    list.forEach(function (e) { if (e.m >= split) melody[e.m % 12] = Math.max(melody[e.m % 12], e.w); });
+    var pcSet = {};
+    chordList.forEach(function (e) { if (e.w >= 0.3) pcSet[e.m % 12] = 1; });
+    if (Object.keys(pcSet).length >= 3 && chordList.length) {
+      var top = chordList[chordList.length - 1];
+      top.w *= 0.5;
+    }
+    var bassPc = -1;
+    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4) { bassPc = chordList[i].m % 12; break; }
+    chordList.forEach(function (e) { var pc = e.m % 12; chroma[pc] = Math.max(chroma[pc], e.w); });
+    return { chroma: chroma, melody: melody, bassPc: bassPc, held: held,
+      active: list.map(function (e) { return e.m; }) };
+  };
+  LiveChordEngine.NoteMemory = NoteMemory;
 
   LiveChordEngine.prototype._candidates = function (scaleRoot) {
     var out = [];

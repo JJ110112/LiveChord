@@ -1,0 +1,199 @@
+/* live-accomp.js — 即時伴奏（你彈、AI 跟）實驗。純 WebAudio，不用 Tone.js。
+ * 每個八分音符讀一次「目前和弦」（getChord 回傳 { root: 0-11, q: 'maj'|'min'|'dim' } 或 null），
+ * 用 lookahead 排程（每 25 ms 排未來 120 ms）。換和弦時 bass 立刻改彈新根音，不等下一拍。
+ */
+(function (root) {
+  'use strict';
+
+  /* 每小節 8 個八分音符。bass：R 根音 / 5 五度 / 8 高八度 / 3 三度 / null 不彈；drum：k 大鼓 s 小鼓 h 腳踏鈸 */
+  var STYLES = {
+    pop8: { label: '流行 8 Beat', swing: 0,
+      bass: ['R', null, 'R', '5', 'R', null, '8', '5'], len: 1,
+      drum: ['kh', 'h', 'sh', 'h', 'kh', 'kh', 'sh', 'h'] },
+    ballad: { label: '抒情（bass + 輕鼓）', swing: 0,
+      bass: ['R', null, null, null, '5', null, null, null], len: 4,
+      drum: ['k', 'h', 'h', 'h', 'sh', 'h', 'h', 'h'], drumGain: 0.5 },
+    shuffle: { label: 'Shuffle / 藍調', swing: 0.33,
+      bass: ['R', '3', '5', '6', '8', '6', '5', '3'], len: 1,
+      drum: ['kh', 'h', 'sh', 'h', 'kh', 'h', 'sh', 'kh'] }
+  };
+  var IV = { R: 0, '3': 4, '5': 7, '6': 9, '8': 12 };
+
+  function LiveAccomp(getChord) {
+    this.getChord = getChord;
+    this.ctx = null; this.out = null; this.noise = null;
+    this.bpm = 100; this.style = 'pop8'; this.volume = 0.7;
+    this.running = false; this.armed = false; this.timer = null;
+    this.step = 0; this.nextTime = 0; this.voices = []; this.lastChordId = null;
+    this.dynRange = 0.6; this.vel = 0.6;   /* 力度動態：範圍（0 = 關）、平滑後的彈奏力度 0-1 */
+  }
+
+  /* 力度動態控制（類似編曲琴的 Style Dynamics Control）：伴奏音量跟著你彈的力度走；
+     彈得很輕時拿掉反拍腳踏鈸，讓伴奏退到後面 */
+  LiveAccomp.DYNAMICS = { off: { label: '關', range: 0 }, mid: { label: '中', range: 0.6 }, wide: { label: '大', range: 1.0 } };
+  LiveAccomp.prototype.setDynamics = function (k) {
+    this.dynRange = (LiveAccomp.DYNAMICS[k] || LiveAccomp.DYNAMICS.mid).range;
+    this._applyDyn();
+  };
+  /** 每個 note-on 呼叫一次，velocity 0-127 */
+  LiveAccomp.prototype.noteVelocity = function (v) {
+    this.vel = this.vel * 0.75 + (v / 127) * 0.25;
+    this._applyDyn();
+  };
+  LiveAccomp.prototype._dynGainValue = function () {
+    return Math.max(0.25, Math.min(1.6, 1 + this.dynRange * (this.vel - 0.6) * 2));
+  };
+  LiveAccomp.prototype._applyDyn = function () {
+    if (this.dyn) this.dyn.gain.setTargetAtTime(this._dynGainValue(), this.ctx.currentTime, 0.25);
+  };
+
+  LiveAccomp.STYLES = STYLES;
+
+  LiveAccomp.prototype._ensureCtx = function () {
+    if (this.ctx) return;
+    this.ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+    this.out = this.ctx.createGain(); this.out.gain.value = this.volume;
+    /* 力度增益放在壓縮器之後，否則壓縮器會把力度差壓平 */
+    var comp = this.ctx.createDynamicsCompressor();
+    this.dyn = this.ctx.createGain(); this.dyn.gain.value = this._dynGainValue();
+    this.out.connect(comp); comp.connect(this.dyn); this.dyn.connect(this.ctx.destination);
+    var n = this.ctx.sampleRate, buf = this.ctx.createBuffer(1, n, n), d = buf.getChannelData(0);
+    for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    this.noise = buf;
+  };
+
+  LiveAccomp.prototype.setVolume = function (v) { this.volume = v; if (this.out) this.out.gain.value = v; };
+  LiveAccomp.prototype.setBpm = function (b) { this.bpm = Math.max(40, Math.min(220, +b || 100)); };
+  LiveAccomp.prototype.setStyle = function (s) { if (STYLES[s]) this.style = s; };
+
+  /** 待命：等第一個和弦出現才開始（從那一刻算第 1 拍）。必須在使用者點擊時呼叫（瀏覽器音訊解鎖）。 */
+  LiveAccomp.prototype.arm = function () {
+    this._ensureCtx();
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    this.armed = true;
+    if (this.getChord()) this._go();
+  };
+
+  LiveAccomp.prototype._go = function () {
+    this.armed = false; this.running = true; this.step = 0;
+    this.nextTime = this.ctx.currentTime + 0.03;
+    var self = this;
+    this.timer = setInterval(function () { self._schedule(); }, 25);
+    this._schedule();
+  };
+
+  LiveAccomp.prototype.stop = function () {
+    this.armed = false; this.running = false;
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    var self = this, now = this.ctx ? this.ctx.currentTime : 0;
+    this.voices.forEach(function (v) { self._kill(v, now); });
+    this.voices = []; this.lastChordId = null;
+  };
+
+  /** 介面在引擎換和弦時呼叫：待命中就開始；播放中 bass 立刻改彈新根音。
+   *  已排程（最多提前 120 ms）但還沒響的 bass 音改用新和弦重排，否則換和弦後會先聽到一聲舊和弦。 */
+  LiveAccomp.prototype.onChordChange = function () {
+    if (this.armed && this.getChord()) { this._go(); return; }
+    if (!this.running) return;
+    var c = this.getChord();
+    if (!c || c.root + ':' + c.q === this.lastChordId) return;
+    this.lastChordId = c.root + ':' + c.q;
+    var now = this.ctx.currentTime + 0.005, eighth = 60 / this.bpm / 2, queued = [], self = this;
+    this.voices.forEach(function (v) {
+      self._kill(v, now);
+      if (v.t > now) queued.push(v);
+    });
+    this.voices = [];
+    var soon = false, nextT = null;
+    queued.forEach(function (v) {
+      self._bass(self._bassMidi(c, v.deg), v.t, v.dur, v.deg);
+      if (v.t - now < 0.06) soon = true;
+      if (nextT === null || v.t < nextT) nextT = v.t;
+    });
+    if (!soon) {
+      var dur = (nextT !== null ? nextT - now : Math.max(eighth, this.nextTime - now)) * 0.95;
+      this._bass(this._bassMidi(c, 'R'), now, Math.max(0.08, dur), 'R');
+    }
+  };
+
+  LiveAccomp.prototype._schedule = function () {
+    var st = STYLES[this.style], eighth = 60 / this.bpm / 2;
+    while (this.nextTime < this.ctx.currentTime + 0.12) {
+      var s = this.step % 8, t = this.nextTime;
+      if (st.swing && (s % 2)) t += eighth * st.swing;   /* 反拍往後推 = shuffle */
+      var c = this.getChord(), b = st.bass[s];
+      if (c && b) {
+        this._bass(this._bassMidi(c, b), t, eighth * st.len * 0.92, b);
+        this.lastChordId = c.root + ':' + c.q;
+      }
+      var d = st.drum[s], g = st.drumGain || 1;
+      if (d.indexOf('k') >= 0) this._kick(t, g);
+      if (d.indexOf('s') >= 0) this._snare(t, g);
+      var soft = this.dynRange > 0 && this.vel < 0.35;
+      if (d.indexOf('h') >= 0 && !(soft && s % 2)) this._hat(t, g * (s % 2 ? 0.6 : 1));
+      this.nextTime += eighth; this.step++;
+    }
+  };
+
+  /* 根音放在 E1–D♯2（MIDI 28–39）；三度依大小調 */
+  LiveAccomp.prototype._bassMidi = function (c, deg) {
+    var base = 28 + ((c.root - 4 + 12) % 12), iv = IV[deg];
+    if (deg === '3' && c.q !== 'maj') iv = 3;
+    if (deg === '5' && c.q === 'dim') iv = 6;
+    return base + iv;
+  };
+
+  /* 停掉一個 bass 音：已在響的快速淡出；還沒開始的直接取消（stop 早於 start = 不發聲） */
+  LiveAccomp.prototype._kill = function (v, at) {
+    try {
+      v.g.gain.cancelScheduledValues(at);
+      if (v.t > at) { v.o.stop(at); return; }
+      v.g.gain.setTargetAtTime(0, at, 0.015);
+      v.o.stop(at + 0.1);
+    } catch (e) {}
+  };
+
+  LiveAccomp.prototype._bass = function (midi, t, dur, deg) {
+    var ctx = this.ctx, f = 440 * Math.pow(2, (midi - 69) / 12);
+    var o = ctx.createOscillator(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    o.type = 'sawtooth'; o.frequency.value = f;
+    lp.type = 'lowpass'; lp.Q.value = 2;
+    lp.frequency.setValueAtTime(900, t); lp.frequency.exponentialRampToValueAtTime(260, t + 0.25);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.42, t + 0.008);
+    g.gain.setTargetAtTime(0.28, t + 0.01, 0.2);
+    g.gain.setTargetAtTime(0, t + dur, 0.03);
+    o.connect(lp); lp.connect(g); g.connect(this.out);
+    o.start(t); o.stop(t + dur + 0.25);
+    var now = ctx.currentTime;
+    this.voices = this.voices.filter(function (v) { return v.t + v.dur + 0.3 > now; });
+    this.voices.push({ o: o, g: g, t: t, dur: dur, deg: deg });
+  };
+
+  LiveAccomp.prototype._kick = function (t, gain) {
+    var ctx = this.ctx, o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.setValueAtTime(140, t); o.frequency.exponentialRampToValueAtTime(42, t + 0.12);
+    g.gain.setValueAtTime(0.9 * gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.32);
+  };
+
+  LiveAccomp.prototype._noiseHit = function (t, type, freq, gain, decay) {
+    var ctx = this.ctx, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.noise; f.type = type; f.frequency.value = freq;
+    g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + decay);
+    s.connect(f); f.connect(g); g.connect(this.out);
+    s.start(t, Math.random() * 0.5); s.stop(t + decay + 0.02);
+  };
+
+  LiveAccomp.prototype._snare = function (t, gain) {
+    this._noiseHit(t, 'bandpass', 1800, 0.5 * gain, 0.16);
+    var o = this.ctx.createOscillator(), g = this.ctx.createGain();
+    o.type = 'triangle'; o.frequency.value = 190;
+    g.gain.setValueAtTime(0.3 * gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
+    o.connect(g); g.connect(this.out); o.start(t); o.stop(t + 0.1);
+  };
+
+  LiveAccomp.prototype._hat = function (t, gain) { this._noiseHit(t, 'highpass', 7000, 0.16 * gain, 0.045); };
+
+  root.LiveAccomp = LiveAccomp;
+})(window);

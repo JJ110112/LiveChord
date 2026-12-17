@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 11;
+  var BUILD = 15;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -23,7 +23,7 @@
 
 function showDetecting(silent) {
     if (!hud) return;
-    refs.chordName.textContent = silent ? '等待音訊…' : '偵測中…';
+    refs.chordName.textContent = silent ? '等待音訊…' : (midi ? '左手按一個和弦…' : '偵測中…');
     refs.chordName.className = 'chord-name dim';
     refs.chordRoman.textContent = '';
     refs.bassName.textContent = '';
@@ -210,6 +210,131 @@ function showDetecting(silent) {
     setStatus('已停止。');
   }
 
+  /* ---------- MIDI 鍵盤（你彈，AI 跟） ---------- */
+  var midi = null, midiIn = null, mem = new LiveChordEngine.NoteMemory(), evalTimer = null, accomp = null, taps = [], lastVel = 0;
+  var MIDI_KEY = 'livechord_live_midi';
+  function midiCfg() { try { return JSON.parse(localStorage.getItem(MIDI_KEY) || '{}'); } catch (e) { return {}; } }
+  function saveMidiCfg() {
+    try {
+      localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
+        style: $('selAccStyle').value, dyn: $('selDyn').value, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+    } catch (e) {}
+  }
+  function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
+
+  function fillInputs() {
+    var sel = $('selMidiIn'), want = sel.value || midiCfg().input, ids = [];
+    sel.innerHTML = '';
+    midi.inputs.forEach(function (inp) {
+      var o = document.createElement('option'); o.value = inp.id; o.textContent = inp.name; sel.appendChild(o); ids.push(inp.id);
+    });
+    sel.disabled = !ids.length;
+    if (!ids.length) { setStatus('找不到 MIDI 輸入裝置。請確認鍵盤已接上 USB 並開機。', true); pickInput(null); return; }
+    sel.value = ids.indexOf(want) >= 0 ? want : ids[0];
+    pickInput(sel.value);
+  }
+  function pickInput(id) {
+    if (midiIn) midiIn.onmidimessage = null;
+    midiIn = id ? midi.inputs.get(id) : null;
+    mem.notes = {}; mem.pedalDown = false;
+    if (midiIn) {
+      midiIn.onmidimessage = function (e) { onMidi(e.data); };
+      setStatus('已連接 ' + midiIn.name + '。鋼琴曲或左手和弦＋右手旋律都可以；按「開始伴奏」後彈第一個和弦就開始。');
+    }
+  }
+
+  async function connectMidi() {
+    if (!navigator.requestMIDIAccess) { setStatus('此瀏覽器不支援 Web MIDI，請用 Chrome 或 Edge。', true); return; }
+    try { midi = await navigator.requestMIDIAccess(); } catch (e) { midi = null; setStatus('MIDI 權限被拒絕：' + e.message, true); return; }
+    if (ac) stop();
+    engine = new LiveChordEngine({ confirmFrames: 1, margin: 0.03, warmFrames: 0 });
+    refs.chkAuto.dispatchEvent(new Event('change'));
+    showDetecting(false);
+    midi.onstatechange = fillInputs;
+    fillInputs();
+    $('btnStart').disabled = true; $('btnMidi').disabled = true; $('btnAcc').disabled = false;
+  }
+
+  function onMidi(d) {
+    var cmd = d[0] & 0xf0, n = d[1], v = d[2], t = performance.now() / 1000;
+    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); lastVel = v; if (accomp) accomp.noteVelocity(v); }
+    else if (cmd === 0x80 || cmd === 0x90) mem.noteOff(n, t);
+    else if (cmd === 0xb0 && n === 64) mem.pedal(v >= 64, t);   /* 延音踏板 */
+    else return;
+    /* 30 ms 合併：分解和弦／手指先後落下時，不會先判成半個和弦 */
+    clearTimeout(evalTimer);
+    evalTimer = setTimeout(evalNotes, 30);
+  }
+
+  function evalNotes() {
+    if (!engine) return;
+    var t = performance.now() / 1000, w = mem.weights(t, +$('selSplit').value);
+    var prev = engine.cur && engine.cur.id, st = engine.processWeighted(w.chroma, w.bassPc, w.melody, t);
+    render(st);
+    w.held.sort(function (a, b) { return a - b; });
+    $('midiNotes').innerHTML = '按住 <b>' + (w.held.map(noteLabel).join(' ') || '—') + '</b>　低音 <b>' +
+      (w.bassPc >= 0 ? NAMES[w.bassPc] : '—') + '</b>' + (mem.pedalDown ? '　<b>踏板</b>' : '') + '　力度 <b>' + (lastVel || '—') + '</b>';
+    /* 放開的音還在衰減：每 120 ms 重算一次，直到記憶清空 */
+    clearTimeout(evalTimer);
+    if (w.active.length) evalTimer = setTimeout(evalNotes, 120);
+    if (accomp && (st.chord && st.chord.id) !== prev) {
+      var wasArmed = accomp.armed;
+      accomp.onChordChange();
+      if (wasArmed && accomp.running) setStatus('伴奏中（' + accomp.bpm + ' BPM）。');
+    }
+  }
+
+  function setupMidiUi() {
+    var cfg = midiCfg(), sp = $('selSplit');
+    /* 預設「全部琴鍵」：左手單音 bass + 右手三和弦（最常見彈法）也能判對；最低音當 bass。
+       「低於 X」= 只看左手，右手旋律只參與調性判斷 */
+    var o = document.createElement('option'); o.value = 128; o.textContent = '全部琴鍵'; sp.appendChild(o);
+    for (var m = 48; m <= 72; m++) {
+      o = document.createElement('option'); o.value = m; o.textContent = '只看低於 ' + noteLabel(m) + (m === 60 ? '（中央 C）' : ''); sp.appendChild(o);
+    }
+    sp.value = cfg.chordSplit || 128;
+    Object.keys(LiveAccomp.STYLES).forEach(function (k) {
+      var o = document.createElement('option'); o.value = k; o.textContent = LiveAccomp.STYLES[k].label; $('selAccStyle').appendChild(o);
+    });
+    if (cfg.style && LiveAccomp.STYLES[cfg.style]) $('selAccStyle').value = cfg.style;
+    Object.keys(LiveAccomp.DYNAMICS).forEach(function (k) {
+      var o = document.createElement('option'); o.value = k; o.textContent = LiveAccomp.DYNAMICS[k].label; $('selDyn').appendChild(o);
+    });
+    $('selDyn').value = LiveAccomp.DYNAMICS[cfg.dyn] ? cfg.dyn : 'mid';
+    if (cfg.bpm) $('inBpm').value = cfg.bpm;
+    if (cfg.vol != null) $('inAccVol').value = cfg.vol;
+    accomp = new LiveAccomp(function () { return engine && engine.cur ? { root: engine.cur.root, q: engine.cur.q } : null; });
+    var sync = function () {
+      accomp.setStyle($('selAccStyle').value); accomp.setBpm($('inBpm').value); accomp.setVolume($('inAccVol').value / 100);
+      accomp.setDynamics($('selDyn').value);
+      mem.tau = Math.max(0.3, 60 / accomp.bpm * 0.8);   /* 放開的音約撐 1 拍：分解和弦湊得起來，又不拖到下一個和弦 */
+      saveMidiCfg();
+    };
+    ['selAccStyle', 'selDyn', 'inBpm', 'inAccVol', 'selSplit'].forEach(function (id) { $(id).addEventListener('change', sync); });
+    $('inAccVol').addEventListener('input', sync);
+    $('selSplit').addEventListener('change', evalNotes);
+    $('selMidiIn').addEventListener('change', function () { pickInput(this.value); saveMidiCfg(); });
+    sync();
+    $('btnMidi').addEventListener('click', connectMidi);
+    $('btnTap').addEventListener('click', function () {
+      var t = performance.now();
+      taps = taps.filter(function (x) { return t - x < 2500; }); taps.push(t);
+      if (taps.length >= 4) {
+        $('inBpm').value = Math.round(60000 * (taps.length - 1) / (t - taps[0]));
+        sync();
+      }
+    });
+    $('btnAcc').addEventListener('click', function () {
+      if (accomp.running || accomp.armed) {
+        accomp.stop(); this.textContent = '開始伴奏';
+        setStatus('伴奏已停止。');
+      } else {
+        accomp.arm(); this.textContent = '停止伴奏';
+        setStatus(accomp.running ? '伴奏中（' + accomp.bpm + ' BPM）。' : '伴奏待命：左手彈下第一個和弦就從第 1 拍開始。');
+      }
+    });
+  }
+
   window.addEventListener('error', function (e) { setStatus('頁面錯誤：' + e.message, true); });
   window.addEventListener('unhandledrejection', function (e) { setStatus('錯誤：' + (e.reason && e.reason.message || e.reason), true); });
   var tag = document.createElement('div');
@@ -217,8 +342,10 @@ function showDetecting(silent) {
   tag.textContent = 'build ' + BUILD + (window.isSecureContext ? '' : ' · 非安全來源');
   document.getElementById('page').appendChild(tag);
   buildHud();
+  setupMidiUi();
   $('btnStart').addEventListener('click', start);
   $('btnStop').addEventListener('click', stop);
-  
-  window.__livechord = { get engine() { return engine; }, setEngine: function (e) { engine = e; }, render: render };
+
+  window.__livechord = { get engine() { return engine; }, setEngine: function (e) { engine = e; }, render: render,
+    midiMessage: onMidi, get accomp() { return accomp; } };
 })();

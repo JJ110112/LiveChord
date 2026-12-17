@@ -82,4 +82,74 @@ allOk = run('A 小調 i-VI... (鎖定 Am=C 音階)', [[A, 'min'], [F, 'maj'], [C
   console.log(`樂句空檔測試: 出現無和弦幀數=${nulls} 空檔後準確率=${(ok / tot * 100).toFixed(1)}% → ${pass ? 'PASS' : 'FAIL'}`);
   allOk = allOk && pass;
 })();
+// MIDI 輸入（你彈、AI 跟）：伴奏只看引擎的和弦，所以按下的音必須立刻、正確地變成和弦；
+// 旋律手的音、單音經過音、放開琴鍵都不得換掉和弦（否則 bass 會跟著亂跳）
+(function () {
+  const eng = new Engine({ confirmFrames: 1, margin: 0, warmFrames: 0 });
+  const fails = [];
+  const expect = (label, st, id) => { if (!st.chord || st.chord.id !== id) fails.push(`${label}: 得到 ${st.chord && st.chord.id}，預期 ${id}`); };
+  expect('C 原位 C3 E3 G3', eng.processNotes([48, 52, 55], [72]), '0:maj');
+  expect('Am 只按 A C E', eng.processNotes([45, 48, 52], [76]), '9:min');
+  expect('F/A 第一轉位（低音 A）仍是 F', eng.processNotes([45, 48, 53], [77]), '5:maj');
+  expect('G7 = G B D F → G', eng.processNotes([43, 47, 50, 53], [74]), '7:maj');
+  expect('Am7 低音 A（不是 C6）', eng.processNotes([45, 48, 52, 55], []), '9:min');
+  expect('放開琴鍵 → 沿用 Am', eng.processNotes([], []), '9:min');
+  expect('左手只剩單音 D → 沿用 Am', eng.processNotes([50], [74]), '9:min');
+  expect('右手旋律 B D F# 不影響左手 C', eng.processNotes([48, 52, 55], [71, 74, 78]), '0:maj');
+  for (let i = 0; i < 6; i++) [[48, 52, 55], [45, 48, 52], [41, 45, 48], [43, 47, 50]].forEach(n => eng.processNotes(n, [72, 76, 79]));
+  const st = eng.state();
+  if (st.key.name !== 'C major') fails.push('I-vi-IV-V 六輪後調性應為 C major，得到 ' + st.key.name);
+  if (!st.next.length || st.next[0].name !== 'C') fails.push('G 之後最可能的下一和弦應為 C，得到 ' + (st.next[0] && st.next[0].name));
+  // 「全部琴鍵」模式＝左手單音 bass + 右手三和弦（We Wish You a Merry Christmas：C F D G E7 Am）。
+  // 只看左手時左手只有一個音，會一直沿用舊和弦（使用者回報 G 被判成 F）
+  const all = new Engine({ confirmFrames: 1, margin: 0, warmFrames: 0 });
+  [['C', [48, 64, 67, 72], '0:maj'], ['F', [41, 65, 69, 72], '5:maj'], ['D', [50, 66, 69, 74], '2:maj'],
+   ['G', [55, 67, 71, 74], '7:maj'], ['E7', [52, 64, 68, 71, 74], '4:maj'], ['Am', [45, 64, 69, 72], '9:min'],
+   ['F/A（左手 A）', [45, 65, 69, 72], '5:maj']].forEach(([lab, notes, id]) => expect('全部琴鍵 ' + lab, all.processNotes(notes, []), id));
+  const pass = !fails.length;
+  console.log(`MIDI 輸入測試:${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
+  allOk = allOk && pass;
+})();
+// 全鍵盤和弦記憶：伴奏要能跟「鋼琴曲」和「左手和弦 + 右手旋律」兩種彈法。
+// 只看按住的鍵時，Alberti／分解和弦每一刻只有 1 個音 → 永遠判不出來；經過音、踏板也會讓 bass 亂跳。
+(function () {
+  const Mem = Engine.NoteMemory, fails = [];
+  // events: [t, 'on'|'off'|'pedal', midi|bool]；evalAt：在這些時間點取和弦
+  function run(events, evalAt, split) {
+    const eng = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0 }), mem = new Mem({ tau: 0.5 }), out = {};
+    const ts = [...new Set(events.map(e => e[0]).concat(evalAt))].sort((a, b) => a - b);
+    for (const t of ts) {
+      events.filter(e => e[0] === t).forEach(([, k, v]) => k === 'on' ? mem.noteOn(v, t) : k === 'off' ? mem.noteOff(v, t) : mem.pedal(v, t));
+      const w = mem.weights(t, split);
+      const st = eng.processWeighted(w.chroma, w.bassPc, w.melody, t);
+      if (evalAt.includes(t)) out[t] = st.chord && st.chord.id;
+    }
+    return out;
+  }
+  const seq = (notes, t0, step, gate) => notes.flatMap((m, i) => [[+(t0 + i * step).toFixed(3), 'on', m], [+(t0 + i * step + gate).toFixed(3), 'off', m]]);
+  // 1. Alberti（C3 G3 E3 G3 → F2 C3 A2 C3），右手長音旋律；每個音 0.15 s、斷奏
+  let ev = seq([48, 55, 52, 55, 48, 55, 52, 55], 0, 0.15, 0.13).concat(seq([41, 48, 45, 48, 41, 48, 45, 48], 1.2, 0.15, 0.13))
+    .concat([[0, 'on', 76], [1.15, 'off', 76], [1.2, 'on', 77], [2.35, 'off', 77]]);
+  let r = run(ev, [1.05, 2.3]);
+  if (r[1.05] !== '0:maj') fails.push('Alberti C 段應為 C，得到 ' + r[1.05]);
+  if (r[2.3] !== '5:maj') fails.push('Alberti F 段應為 F，得到 ' + r[2.3]);
+  // 2. 左手按住 Am，右手旋律 C5 → D5（短經過音）→ E5 → F5（短）→ E5：和弦不能被經過音帶走
+  ev = [[0, 'on', 45], [0, 'on', 48], [0, 'on', 52], [2, 'off', 45], [2, 'off', 48], [2, 'off', 52]]
+    .concat(seq([72, 74, 76, 77, 76], 0.1, 0.3, 0.1));
+  r = run(ev, [0.45, 0.75, 1.05, 1.35]);
+  Object.entries(r).forEach(([t, id]) => { if (id !== '9:min') fails.push(`左手 Am + 右手經過音 t=${t} 應為 Am，得到 ${id}`); });
+  // 3. 踏板沒放就換和弦（C → F）：舊音還在響，新和弦的低音要勝出
+  ev = [[0, 'pedal', true], [0, 'on', 48], [0, 'on', 64], [0, 'on', 67], [0.5, 'off', 48], [0.5, 'off', 64], [0.5, 'off', 67],
+    [1.0, 'on', 41], [1.0, 'on', 65], [1.0, 'on', 69], [1.0, 'on', 72]];
+  r = run(ev, [0.9, 1.05]);
+  if (r[0.9] !== '0:maj') fails.push('踏板延音中仍應為 C，得到 ' + r[0.9]);
+  if (r[1.05] !== '5:maj') fails.push('踏板未放換到 F 應為 F，得到 ' + r[1.05]);
+  // 4. 只看左手模式：右手旋律 B D F#（G 和弦音以外）不影響左手按住的 C
+  ev = [[0, 'on', 48], [0, 'on', 52], [0, 'on', 55], [0.1, 'on', 71], [0.1, 'on', 74], [0.1, 'on', 78]];
+  r = run(ev, [0.2], 60);
+  if (r[0.2] !== '0:maj') fails.push('只看左手：應為 C，得到 ' + r[0.2]);
+  const pass = !fails.length;
+  console.log(`全鍵盤和弦記憶測試: ${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
+  allOk = allOk && pass;
+})();
 process.exit(allOk ? 0 : 1);
