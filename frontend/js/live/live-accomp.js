@@ -44,14 +44,17 @@
     var self = this, now = this.ctx ? this.ctx.currentTime : 0;
     this.voices.forEach(function (v) { if (v.midi) self._kill(v, now); });
     this.voices = this.voices.filter(function (v) { return !v.midi; });
-    this.midiOut = port || null;
+    this.midiOut = port || null; this.midiErrShown = false;
   };
   LiveAccomp.prototype._perfAt = function (t) {
     var lat = this.ctx.outputLatency || this.ctx.baseLatency || 0;
     return performance.now() + (t + lat - this.ctx.currentTime) * 1000;
   };
   LiveAccomp.prototype._midiSend = function (bytes, at) {
-    try { this.midiOut.send(bytes, at); } catch (e) { return; }
+    try { this.midiOut.send(bytes, at); } catch (e) {
+      if (this.onMidiError && !this.midiErrShown) { this.midiErrShown = true; this.onMidiError(e); }   /* 只報一次，不洗版 */
+      return;
+    }
     var now = performance.now();
     this.sentLog = this.sentLog.filter(function (x) { return x.at > now - 2000; });
     this.sentLog.push({ on: bytes[0] >> 4 === 9 && bytes[2] > 0, note: bytes[1], vel: bytes[2], at: Math.max(at, now) });

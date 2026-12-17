@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 24;
+  var BUILD = 25;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -217,14 +217,21 @@ function showDetecting(silent) {
   function saveMidiCfg() {
     try {
       localStorage.setItem(MIDI_KEY, JSON.stringify({ input: $('selMidiIn').value, chordSplit: +$('selSplit').value,
-        style: $('selAccStyle').value, out: $('selAccOut').options.length > 1 ? $('selAccOut').value : (midiCfg().out || ''), dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
+        style: $('selAccStyle').value, bassOut: $('selAccOut').options.length > 1 ? $('selAccOut').value : midiCfg().bassOut, dyn: $('selDyn').value, follow: $('chkFollow').checked, bpm: +$('inBpm').value, vol: +$('inAccVol').value }));
     } catch (e) {}
   }
   function noteLabel(m) { return NAMES[m % 12] + (Math.floor(m / 12) - 1); }
 
-  /* bass 音色：MIDI 輸出埠清單（插拔時更新）；選擇記在 localStorage，埠不在時退回瀏覽器合成 */
+  /* bass 音色：MIDI 輸出埠清單（插拔時更新）；選擇記在 localStorage，埠不在時退回瀏覽器合成。
+     還沒選過（沒有存檔）時預設跟輸入同名的鍵盤（接 AstroLab 就用 AstroLab 的音色）；選過「瀏覽器合成」就尊重。
+     存檔欄位叫 bassOut（build 23–24 的 out 欄位在頁面一打開就存成 ''，分不出使用者有沒有選過，故不沿用） */
   function fillOutputs() {
-    var sel = $('selAccOut'), want = sel.options.length > 1 ? sel.value : (midiCfg().out || '');
+    var sel = $('selAccOut'), saved = midiCfg().bassOut, want = sel.options.length > 1 ? sel.value : saved;
+    if (want === undefined) {
+      var inNames = []; midi.inputs.forEach(function (p) { inNames.push(p.name); });
+      want = '';
+      midi.outputs.forEach(function (p) { if (!want && inNames.indexOf(p.name) >= 0) want = p.id; });
+    }
     while (sel.options.length > 1) sel.remove(1);
     midi.outputs.forEach(function (p) { var o = document.createElement('option'); o.value = p.id; o.textContent = p.name; sel.appendChild(o); });
     sel.value = midi.outputs.has(want) ? want : '';
@@ -234,6 +241,12 @@ function showDetecting(silent) {
     if (!accomp || !midi) return;
     var id = $('selAccOut').value;
     accomp.setMidiOut(id ? midi.outputs.get(id) : null);
+    if (accomp.running) setStatus(accRunningText());
+  }
+  /* 狀態列寫出 bass 從哪裡出聲：選錯或沒選到鍵盤時一眼看得出來 */
+  function accRunningText() {
+    var sel = $('selAccOut'), out = sel.value ? sel.options[sel.selectedIndex].textContent : '瀏覽器合成';
+    return '伴奏中（' + Math.round(accomp.bpm) + ' BPM，bass：' + out + '）。';
   }
   function fillInputs() {
     fillOutputs();
@@ -315,7 +328,7 @@ function showDetecting(silent) {
     if (resume || chordKey() !== prev) {   /* 換和弦或換轉位（C → C/E）都讓 bass 立刻跟上 */
       var wasArmed = accomp.armed;
       accomp.onChordChange();   /* 待命／暫停中 → 從第 1 拍開始；播放中 → bass 跟新和弦 */
-      if (wasArmed && accomp.running) setStatus('伴奏中（' + Math.round(accomp.bpm) + ' BPM）。');
+      if (wasArmed && accomp.running) setStatus(accRunningText());
     }
   }
 
@@ -354,6 +367,7 @@ function showDetecting(silent) {
     sync();
     /* 跟隨中的速度即時寫回 BPM 欄（停止伴奏後下次從這個速度開始） */
     accomp.onTempo = function (b) { $('inBpm').value = Math.round(b); };
+    accomp.onMidiError = function (e) { setStatus('bass 送不到 ' + $('selAccOut').options[$('selAccOut').selectedIndex].textContent + '：' + e.message + '。請確認鍵盤已接上，或改選「瀏覽器合成」。', true); };
     accomp.onPause = function () { setStatus('伴奏暫停（停止彈奏一小節）：再彈就從第 1 拍繼續。'); };
     $('btnMidi').addEventListener('click', function () { connectMidi(false); });
     $('btnTap').addEventListener('click', function () {
@@ -370,7 +384,7 @@ function showDetecting(silent) {
         setStatus('伴奏已停止。');
       } else {
         accomp.arm(); this.textContent = '停止伴奏';
-        setStatus(accomp.running ? '伴奏中（' + Math.round(accomp.bpm) + ' BPM）。' : '伴奏待命：左手彈下第一個和弦就從第 1 拍開始。');
+        setStatus(accomp.running ? accRunningText() : '伴奏待命：左手彈下第一個和弦就從第 1 拍開始。');
       }
     });
   }

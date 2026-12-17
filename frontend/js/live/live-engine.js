@@ -294,6 +294,7 @@
     this.bass = new Float32Array(12); if (bassPc >= 0) this.bass[bassPc] = 1;
     this.warm = Math.max(this.warm, this.warmFrames);
     this._decide();
+    this._updateInv();
     return this.state();
   };
 
@@ -493,20 +494,35 @@
     this.chroma = chroma;
     this.bass = new Float32Array(12); if (bassPc >= 0) this.bass[bassPc] = 1;
   };
+  var INV_GAP = 7;   /* 低音跟上面的音隔幾個半音以上才算「單獨彈的低音」（完全五度） */
+  /* 轉位低音：這個和弦開始時彈的最低音是和弦音、但不是根音（C/E 的 E），而且是「單獨彈的低音」
+     ——上方已經有至少兩個別的音名、全都隔五度以上（左手 E2 + 右手 C4 E4 G4）→ 伴奏 bass 改彈它。
+     左手為了聲部進行彈的密集轉位（E2 G2 C3、G3 B3 C4 E4、分解的 E2 C3 G2 C3）最低音不是刻意的低音，bass 照彈根音
+     （使用者回報：那種情況 bass 彈最低音聽起來不和諧）。預設根音、確認後才改彈低音；這個和弦期間一出現
+     離低音不到五度的音就不再當轉位（分解和弦的第 2 個音還沒出現時，無法分辨）。
+     低音用和弦開始時的那個音、不用「現在最低的音」：分解和弦的根音放開淡出後，最低的會變成上方的音。
+     低音是和弦外的音（經過音）時照彈根音。停頓（記憶清空）不清掉：同一個和弦停一下再彈，bass 不會從 E 跳回 C */
+  LiveChordEngine.prototype._updateInv = function () {
+    var cur = this.cur, fig = this.fig, tm = this.timing;
+    if (!cur || !fig || !tm || !tm.notes || fig.bass < 0) return;
+    var bass = fig.bass, pc = bass % 12, ivs = TPL_7[cur.q] || TPL_IV[cur.q], pcs = {}, n = 0;
+    tm.notes.forEach(function (e) {
+      if (e.melody || e.m <= bass || e.m % 12 === pc || e.on < fig.t - 0.05 && !e.held) return;
+      if (e.m - bass < INV_GAP) fig.noInv = true;
+      if (!pcs[e.m % 12]) { pcs[e.m % 12] = 1; n++; }
+    });
+    var tone = false;
+    for (var i = 0; i < ivs.length; i++) if ((cur.root + ivs[i]) % 12 === pc) tone = true;
+    this.invBass = tone && pc !== cur.root && !fig.noInv && n >= 2 ? pc : -1;
+  };
   LiveChordEngine.prototype._setFigure = function () {
     var tm = this.timing;
     if (!tm || !tm.notes) { this.fig = null; return; }
     var bass = this.figBreak != null && this.breakBass != null ? this.breakBass : tm.bassMidi, on = this.t;
     tm.notes.forEach(function (e) { if (e.m === bass) on = e.on; });
     this.fig = { bass: bass, t: this.t, seen: this.t, lastOn: on, period: 0 };
-    /* 轉位低音：這個和弦開始時彈的最低音是和弦音、但不是根音（C/E 的 E）→ 伴奏 bass 改彈它。
-       用和弦開始時的那個音、不用「現在最低的音」：分解和弦的根音放開淡出後，最低的會變成上方的音，bass 會跟著跳。
-       低音是和弦外的音（經過音）時照彈根音。停頓（記憶清空）不清掉：同一個和弦停一下再彈，bass 不會從 E 跳回 C */
-    var cur = this.cur, ivs = cur && (TPL_7[cur.q] || TPL_IV[cur.q]), pc = bass >= 0 ? bass % 12 : -1;
     this.invBass = -1;
-    if (ivs && pc >= 0 && pc !== cur.root) {
-      for (var i = 0; i < ivs.length; i++) if ((cur.root + ivs[i]) % 12 === pc) this.invBass = pc;
-    }
+    this._updateInv();
   };
 
   LiveChordEngine.prototype._decide = function () {
