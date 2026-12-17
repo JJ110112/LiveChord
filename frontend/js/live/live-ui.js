@@ -1,7 +1,7 @@
 /* live-ui.js — 分頁音訊擷取 + 即時和弦 HUD (Phase 1 prototype) */
 (function () {
   'use strict';
-  var BUILD = 15;
+  var BUILD = 16;
   var $ = function (id) { return document.getElementById(id); };
   var NAMES = ['C', 'D♭', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B'];
     var POS = { 'IV': [100, 40], 'I': [185, 40], 'V': [270, 40], 'ii': [100, 115], 'vi': [185, 115], 'iii': [270, 115], 'vii°': [30, 40], 'X': [30, 115] };
@@ -211,7 +211,7 @@ function showDetecting(silent) {
   }
 
   /* ---------- MIDI 鍵盤（你彈，AI 跟） ---------- */
-  var midi = null, midiIn = null, mem = new LiveChordEngine.NoteMemory(), evalTimer = null, accomp = null, taps = [], lastVel = 0;
+  var midi = null, midiIn = null, mem = new LiveChordEngine.NoteMemory(), evalTimer = null, accomp = null, taps = [];
   var MIDI_KEY = 'livechord_live_midi';
   function midiCfg() { try { return JSON.parse(localStorage.getItem(MIDI_KEY) || '{}'); } catch (e) { return {}; } }
   function saveMidiCfg() {
@@ -247,7 +247,7 @@ function showDetecting(silent) {
     if (!navigator.requestMIDIAccess) { setStatus('此瀏覽器不支援 Web MIDI，請用 Chrome 或 Edge。', true); return; }
     try { midi = await navigator.requestMIDIAccess(); } catch (e) { midi = null; setStatus('MIDI 權限被拒絕：' + e.message, true); return; }
     if (ac) stop();
-    engine = new LiveChordEngine({ confirmFrames: 1, margin: 0.03, warmFrames: 0 });
+    engine = new LiveChordEngine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true });
     refs.chkAuto.dispatchEvent(new Event('change'));
     showDetecting(false);
     midi.onstatechange = fillInputs;
@@ -257,7 +257,7 @@ function showDetecting(silent) {
 
   function onMidi(d) {
     var cmd = d[0] & 0xf0, n = d[1], v = d[2], t = performance.now() / 1000;
-    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); lastVel = v; if (accomp) accomp.noteVelocity(v); }
+    if (cmd === 0x90 && v > 0) { mem.noteOn(n, t); if (accomp) accomp.noteVelocity(v); }
     else if (cmd === 0x80 || cmd === 0x90) mem.noteOff(n, t);
     else if (cmd === 0xb0 && n === 64) mem.pedal(v >= 64, t);   /* 延音踏板 */
     else return;
@@ -269,11 +269,11 @@ function showDetecting(silent) {
   function evalNotes() {
     if (!engine) return;
     var t = performance.now() / 1000, w = mem.weights(t, +$('selSplit').value);
-    var prev = engine.cur && engine.cur.id, st = engine.processWeighted(w.chroma, w.bassPc, w.melody, t);
+    var prev = engine.cur && engine.cur.id, st = engine.processWeighted(w.chroma, w.bassPc, w.melody, t, w);
     render(st);
     w.held.sort(function (a, b) { return a - b; });
-    $('midiNotes').innerHTML = '按住 <b>' + (w.held.map(noteLabel).join(' ') || '—') + '</b>　低音 <b>' +
-      (w.bassPc >= 0 ? NAMES[w.bassPc] : '—') + '</b>' + (mem.pedalDown ? '　<b>踏板</b>' : '') + '　力度 <b>' + (lastVel || '—') + '</b>';
+    /* 只列使用者正按著的鍵（不分左右手：全鍵盤判和弦，不知道哪隻手彈的） */
+    $('midiNotes').innerHTML = '按鍵 <b>' + (w.held.map(noteLabel).join(' ') || '—') + '</b>' + (mem.pedalDown ? '　踏板' : '');
     /* 放開的音還在衰減：每 120 ms 重算一次，直到記憶清空 */
     clearTimeout(evalTimer);
     if (w.active.length) evalTimer = setTimeout(evalNotes, 120);

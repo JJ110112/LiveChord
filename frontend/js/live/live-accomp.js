@@ -136,11 +136,12 @@
     }
   };
 
-  /* 根音放在 E1–D♯2（MIDI 28–39）；三度依大小調 */
+  /* 根音放在 E1–D♯2（MIDI 28–39）；三度、五度依和弦性質（含七和弦：m7 / m7b5 / dim7 小三度，m7b5 / dim7 減五度） */
+  var MINOR_3RD = { min: 1, dim: 1, m7: 1, m7b5: 1, dim7: 1 }, FLAT_5TH = { dim: 1, m7b5: 1, dim7: 1 };
   LiveAccomp.prototype._bassMidi = function (c, deg) {
     var base = 28 + ((c.root - 4 + 12) % 12), iv = IV[deg];
-    if (deg === '3' && c.q !== 'maj') iv = 3;
-    if (deg === '5' && c.q === 'dim') iv = 6;
+    if (deg === '3' && MINOR_3RD[c.q]) iv = 3;
+    if (deg === '5' && FLAT_5TH[c.q]) iv = 6;
     return base + iv;
   };
 

@@ -152,4 +152,50 @@ allOk = run('A 小調 i-VI... (鎖定 Am=C 音階)', [[A, 'min'], [F, 'maj'], [C
   console.log(`全鍵盤和弦記憶測試: ${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
   allOk = allOk && pass;
 })();
+// 七和弦（MIDI 模式 sevenths:true）：按了七音才是七和弦；只按三和弦仍是三和弦；
+// 旋律頂音剛好是七音（權重減半）時不得把三和弦變七和弦；級數維持三和弦層級，預測照常
+(function () {
+  const fails = [], eng = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true });
+  eng.setKey({ tonic: 0, mode: 'major' });
+  const expect = (label, notes, name) => {
+    const st = eng.processNotes(notes, []);
+    if (!st.chord || st.chord.name !== name) fails.push(`${label}: 得到 ${st.chord && st.chord.name}，預期 ${name}`);
+    return st;
+  };
+  expect('C E G 仍是 C', [48, 52, 55], 'C');
+  expect('C E G B', [48, 52, 55, 59], 'Cmaj7');
+  expect('D F A C', [50, 53, 57, 60], 'Dm7');
+  expect('A C E G（不是 C6）', [45, 48, 52, 55], 'Am7');
+  expect('B D F A', [47, 50, 53, 57], 'Bm7b5');
+  expect('B D F A♭', [47, 50, 53, 56], 'Bdim7');
+  expect('E7 = E G♯ B D（左手 E + 右手）', [52, 64, 68, 71, 74], 'E7');
+  const st = expect('G B D F', [43, 47, 50, 53], 'G7');
+  if (st.chord.roman !== 'V') fails.push('G7 的級數（三和弦層級）應為 V，得到 ' + st.chord.roman);
+  if (!st.next.length || st.next[0].name !== 'C') fails.push('G7 之後最可能應為 C，得到 ' + (st.next[0] && st.next[0].name));
+  // 旋律頂音 B（權重減半）在 C 和弦上：仍判 C
+  const mem = new Engine.NoteMemory(), e2 = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true });
+  [48, 52, 55, 71].forEach(m => mem.noteOn(m, 0));
+  const w = mem.weights(0.05), s2 = e2.processWeighted(w.chroma, w.bassPc, w.melody, 0.05);
+  if (!s2.chord || s2.chord.name !== 'C') fails.push('C 和弦 + 旋律頂音 B 應仍為 C，得到 ' + (s2.chord && s2.chord.name));
+  // 分解和弦的七和弦：七音只出現在 4 個音裡的一個，要能判出來；換和弦時上一個和弦剛彈的音不得變成假七音
+  function trace(events, end) {
+    const e3 = new Engine({ confirmFrames: 1, margin: 0.03, warmFrames: 0, sevenths: true }), m3 = new Engine.NoteMemory({ tau: 0.5 });
+    events.sort((a, b) => a[0] - b[0]); const seen = []; let last = null;
+    for (let t = 0; t < end; t += 0.03) {
+      events.filter(e => e[0] > t - 0.03 && e[0] <= t).forEach(e => e[1] ? m3.noteOn(e[2], t) : m3.noteOff(e[2], t));
+      const w = m3.weights(t), s = e3.processWeighted(w.chroma, w.bassPc, w.melody, t, w);
+      last = s.chord && s.chord.name; if (last && !seen.includes(last)) seen.push(last);
+    }
+    return { seen, last };
+  }
+  const seq = (ns, t0) => ns.flatMap((m, i) => [[t0 + i * 0.15, 1, m], [t0 + i * 0.15 + 0.13, 0, m]]);
+  let tr = trace(seq([50, 57, 53, 60], 0).concat(seq([43, 50, 47, 53], 0.6), seq([48, 55, 52, 59], 1.2)), 1.75);
+  ['Dm7', 'G7', 'Cmaj7'].forEach(n => { if (!tr.seen.includes(n)) fails.push('Alberti ii-V-I 應出現 ' + n + '，出現 ' + tr.seen.join(' ')); });
+  if (tr.last !== 'Cmaj7') fails.push('Alberti ii-V-I 結尾應為 Cmaj7，得到 ' + tr.last);
+  tr = trace(seq([48, 55, 52, 55], 0).concat(seq([45, 52, 48, 52], 0.6)), 1.15);
+  if (tr.seen.includes('Am7')) fails.push('C → Am（Alberti）不得出現假 Am7：' + tr.seen.join(' '));
+  const pass = !fails.length;
+  console.log(`七和弦測試:${pass ? 'PASS' : 'FAIL\n  ' + fails.join('\n  ')}`);
+  allOk = allOk && pass;
+})();
 process.exit(allOk ? 0 : 1);

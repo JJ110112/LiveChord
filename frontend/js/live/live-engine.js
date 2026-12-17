@@ -13,7 +13,13 @@
   var DIATONIC = { 0: 'maj', 2: 'min', 4: 'min', 5: 'maj', 7: 'maj', 9: 'min', 11: 'dim' };
   var CHROMATIC = { '3:maj': 1, '8:maj': 1, '10:maj': 1, '5:min': 1, '2:maj': 1, '4:maj': 1, '9:maj': 1 };
   var TPL_IV = { maj: [0, 4, 7], min: [0, 3, 7], dim: [0, 3, 6] };
-  var TPL_W = [1.0, 0.9, 0.85];
+  var TPL_W = [1.0, 0.9, 0.85, 0.8];
+  /* 七和弦（opts.sevenths，MIDI 模式用；音訊模式維持三和弦）。BASE_Q = 對應的三和弦，用於級數、順階判斷與預測 */
+  var TPL_7 = { '7': [0, 4, 7, 10], maj7: [0, 4, 7, 11], m7: [0, 3, 7, 10], m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9] };
+  var BASE_Q = { maj: 'maj', min: 'min', dim: 'dim', '7': 'maj', maj7: 'maj', m7: 'min', m7b5: 'dim', dim7: 'dim' };
+  var SUFFIX = { maj: '', min: 'm', dim: 'dim', '7': '7', maj7: 'maj7', m7: 'm7', m7b5: 'm7b5', dim7: 'dim7' };
+  /* 七音要「真的有」才選七和弦：旋律頂音權重減半的七音不足以勝過三和弦 */
+  var SEVENTH_PENALTY = 0.03;
   var KS_MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88];
   var KS_MIN = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 
@@ -85,10 +91,13 @@
 
   function makeTemplates() {
     var out = {};
-    ['maj', 'min', 'dim'].forEach(function (q) {
+    var all = {}, q0;
+    for (q0 in TPL_IV) all[q0] = TPL_IV[q0];
+    for (q0 in TPL_7) all[q0] = TPL_7[q0];
+    Object.keys(all).forEach(function (q) {
       for (var r = 0; r < 12; r++) {
         var v = new Float32Array(12), s = 0;
-        TPL_IV[q].forEach(function (iv, i) { v[(r + iv) % 12] = TPL_W[i]; });
+        all[q].forEach(function (iv, i) { v[(r + iv) % 12] = TPL_W[i]; });
         for (var i = 0; i < 12; i++) s += v[i] * v[i];
         s = Math.sqrt(s);
         for (i = 0; i < 12; i++) v[i] /= s;
@@ -134,6 +143,7 @@
     this.silenceResetFrames = Math.ceil((opts.silenceResetSec || 4.0) / this.hop); // 長時間無聲 = 歌曲結束/換曲 → 完全重置
     this.softGapFrames = Math.ceil((opts.softGapSec || 0.3) / this.hop);            // 短暫空檔（樂句間、換曲銜接）→ 只清 chroma，保留目前和弦顯示
     this.warmFrames = opts.warmFrames || 3;
+    this.sevenths = !!opts.sevenths;
     this.reset();
   }
 
@@ -266,7 +276,7 @@
 
   /** 加權版：chroma[12] = 各音名權重（0-1），bassPc = 低音音名（-1 = 無），melody[12] = 只參與調性的音。
    *  權重 ≥ 0.3 的音名少於 2 個時沿用目前和弦。 */
-  LiveChordEngine.prototype.processWeighted = function (chroma, bassPc, melody, t) {
+  LiveChordEngine.prototype.processWeighted = function (chroma, bassPc, melody, t, timing) {
     var keyC = new Float32Array(12), n = 0, any = false, i;
     if (t != null) this.t = t;
     this.silent = false;
@@ -279,6 +289,7 @@
     this._updateKey(keyC);
     if (n < 2) return this.state();
     this.chroma = Float32Array.from(chroma);
+    this.timing = timing || null;   /* { onset[12], bassOnset }：NoteMemory 提供，七和弦進入判斷用 */
     this.bass = new Float32Array(12); if (bassPc >= 0) this.bass[bassPc] = 1;
     this.warm = Math.max(this.warm, this.warmFrames);
     this._decide();
@@ -289,8 +300,10 @@
    *  - 按住的音權重 1；放開後依 tau 秒指數衰減 → 分解和弦、Alberti、左手琶音也湊得成和弦
    *  - 延音踏板踩著時放開的音照算「還在響」，但衰減慢一倍（換和弦沒放踏板時舊音會自然退場）
    *  - 很短的音（< 0.12 s，多半是經過音／裝飾音）權重減半
-   *  - 同時有 ≥ 3 個音名時，最高音當旋律，權重 × 0.5
-   *  - 低音 = 權重 ≥ 0.4 的最低音
+   *  - 同時有 ≥ 3 個音名、且最高音比次高音高出四度以上（跟和弦分開）時，最高音當旋律，權重 × 0.5；
+   *    密集排列的和弦（例如 B3 D4 F4）最高音是和弦音，不減半，否則頂端的七音會被吃掉
+   *  - 低音 = 權重 ≥ 0.4 的最低音（不能只看按著的鍵：Alberti 每一刻按著的可能是上方的音）
+   *  - onset[pc] = 該音名最近一次按下的時間，bassOnset = 低音那個音按下的時間
    *  - split < 128 時，split 以上的音只參與調性（只看左手模式） */
   function NoteMemory(opts) {
     opts = opts || {};
@@ -325,21 +338,23 @@
       var n = this.notes[m], w = this._w(n, t);
       if (w < 0.1) { delete this.notes[m]; continue; }
       if (n.off === null && !n.pedal) held.push(+m);
-      list.push({ m: +m, w: w });
+      list.push({ m: +m, w: w, on: n.on });
     }
     list.sort(function (a, b) { return a.m - b.m; });
     var chordList = list.filter(function (e) { return e.m < split; });
     list.forEach(function (e) { if (e.m >= split) melody[e.m % 12] = Math.max(melody[e.m % 12], e.w); });
     var pcSet = {};
     chordList.forEach(function (e) { if (e.w >= 0.3) pcSet[e.m % 12] = 1; });
-    if (Object.keys(pcSet).length >= 3 && chordList.length) {
-      var top = chordList[chordList.length - 1];
-      top.w *= 0.5;
+    if (Object.keys(pcSet).length >= 3 && chordList.length >= 2) {
+      var top = chordList[chordList.length - 1], below = chordList[chordList.length - 2];
+      if (top.m - below.m >= 5) top.w *= 0.5;
     }
-    var bassPc = -1;
-    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4) { bassPc = chordList[i].m % 12; break; }
+    var bassPc = -1, bassOnset = 0, onset = [];
+    for (i = 0; i < 12; i++) onset.push(-1e9);
+    for (i = 0; i < chordList.length; i++) if (chordList[i].w >= 0.4) { bassPc = chordList[i].m % 12; bassOnset = chordList[i].on; break; }
+    chordList.forEach(function (e) { onset[e.m % 12] = Math.max(onset[e.m % 12], e.on); });
     chordList.forEach(function (e) { var pc = e.m % 12; chroma[pc] = Math.max(chroma[pc], e.w); });
-    return { chroma: chroma, melody: melody, bassPc: bassPc, held: held,
+    return { chroma: chroma, melody: melody, bassPc: bassPc, held: held, onset: onset, bassOnset: bassOnset,
       active: list.map(function (e) { return e.m; }) };
   };
   LiveChordEngine.NoteMemory = NoteMemory;
@@ -350,14 +365,36 @@
       ['maj', 'min'].forEach(function (q) { out.push({ root: r, q: q }); });
     }
     out.push({ root: (scaleRoot + 11) % 12, q: 'dim' });
+    if (this.sevenths) {
+      for (var r7 = 0; r7 < 12; r7++) Object.keys(TPL_7).forEach(function (q) { out.push({ root: r7, q: q }); });
+    }
     return out.map(function (c) {
-      var deg = (c.root - scaleRoot + 12) % 12;
-      var dia = DIATONIC[deg] === c.q;
+      var deg = (c.root - scaleRoot + 12) % 12, bq = BASE_Q[c.q];
+      var dia = DIATONIC[deg] === bq;
       c.deg = deg; c.diatonic = dia;
-      c.prior = dia ? 0.06 : (CHROMATIC[deg + ':' + c.q] ? 0.02 : 0);
+      c.prior = dia ? 0.06 : (CHROMATIC[deg + ':' + bq] ? 0.02 : 0);
+      if (bq !== c.q) c.prior -= SEVENTH_PENALTY;
       c.id = c.root + ':' + c.q;
       return c;
     });
+  };
+
+  /* 七和弦的進出規則（只在 sevenths 開啟時）：
+     - 要「變成」七和弦，七音必須是現在彈的（權重 ≥ 0.85）；上一個和弦正在淡出的音不算
+       （否則 C → F 時淡出的 E 會讓 F 先閃成 Fmaj7）
+     - 已經是七和弦時，七音還在響（≥ 0.3）就維持，不退回同根三和弦（Alberti 每 4 個音才彈一次七音，不閃爍） */
+  LiveChordEngine.prototype._eligible7 = function (c) {
+    var cur = this.cur, sev = TPL_7[c.q];
+    if (sev) {
+      var pc7 = (c.root + sev[3]) % 12, w7 = this.chroma[pc7], tm = this.timing;
+      if (cur && cur.id === c.id) return w7 >= 0.3;
+      /* 七音要在低音之後（或同時）彈下：C → Am 時，A 之前剛彈的 G 屬於 C，不能讓 Am 變 Am7 */
+      return w7 >= 0.85 && (!tm || tm.onset[pc7] >= tm.bassOnset - 0.05);
+    }
+    if (cur && cur.root === c.root && TPL_7[cur.q] && BASE_Q[cur.q] === c.q) {
+      return this.chroma[(c.root + TPL_7[cur.q][3]) % 12] < 0.3;
+    }
+    return true;
   };
 
   LiveChordEngine.prototype._decide = function () {
@@ -371,6 +408,7 @@
     var best = null, curScore = -9;
     for (var ci = 0; ci < cands.length; ci++) {
       var cd = cands[ci], tpl = TEMPLATES[cd.id], dot = 0;
+      if (this.sevenths && !this._eligible7(cd)) continue;
       for (i = 0; i < 12; i++) dot += cn[i] * tpl[i];
       cd.score = dot + 0.22 * bn[cd.root] + cd.prior;
       if (!best || cd.score > best.score) best = cd;
@@ -390,15 +428,15 @@
   };
 
   LiveChordEngine.prototype._fill = function (c, scaleRoot) {
-    var roman0 = romanOf(c.deg, c.q);
+    var roman0 = romanOf(c.deg, BASE_Q[c.q]);
     var flats = !!FLAT_SCALES[scaleRoot] || roman0.indexOf('♭') >= 0;
     var bassPc = 0, mx = -1;
     for (var i = 0; i < 12; i++) if (this.bass[i] > mx) { mx = this.bass[i]; bassPc = i; }
     return {
       id: c.id, root: c.root, q: c.q, deg: c.deg, diatonic: c.diatonic,
-      name: noteName(c.root, flats) + (c.q === 'min' ? 'm' : c.q === 'dim' ? 'dim' : ''),
+      name: noteName(c.root, flats) + SUFFIX[c.q],
       rootName: noteName(c.root, flats),
-      roman: romanOf(c.deg, c.q),
+      roman: roman0,   /* 三和弦層級的級數（輪盤位置、預測表用）；七和弦的完整級數由 chord-function.js 依和弦名算 */
       bassName: noteName(bassPc, flats),
       score: c.score
     };
